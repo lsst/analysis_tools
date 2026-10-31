@@ -484,6 +484,16 @@ class MatchedRefCoaddCompurityTool(MagnitudeTool, MatchedRefCoaddTool):
     config_metrics = pexConfig.ConfigField[MagnitudeCompletenessConfig](
         doc="Plot-based (unbinned) metric definition configuration"
     )
+    do_all_ref_selection_for_matches = pexConfig.Field[bool](
+        default=True,
+        doc="Whether to apply selector_ref to select matched objects, in "
+        "addition to using key_match_distance.",
+    )
+    do_all_target_selection_for_matches = pexConfig.Field[bool](
+        default=True,
+        doc="Whether to apply selector_target to select matched objects, in "
+        "addition to using key_match_distance.",
+    )
     key_match_distance = pexConfig.Field[str](
         default="match_distance",
         doc="Key for match distance column (>=0 for a successful match)",
@@ -564,6 +574,14 @@ class MatchedRefCoaddCompurityTool(MagnitudeTool, MatchedRefCoaddTool):
             if self.make_plots:
                 self.produce.plot = StructPlotAction()
 
+            kwargs_action = {}
+            if self.do_all_ref_selection_for_matches:
+                kwargs_action["key_mask_ref_match"] = self.get_name_attr_selector("any", self._suffix_ref)
+            if self.do_all_target_selection_for_matches:
+                kwargs_action["key_mask_target_match"] = self.get_name_attr_selector(
+                    "any", self._suffix_target
+                )
+
             for object_class in object_classes:
                 name_type = self.get_class_type(object_class)
                 name_selector_ref = self.get_name_attr_selector(object_class, self._suffix_ref)
@@ -583,6 +601,8 @@ class MatchedRefCoaddCompurityTool(MagnitudeTool, MatchedRefCoaddTool):
                         selector_range_target=RangeSelector(vectorKey=key_mag_target),
                         key_mask_ref=name_selector_ref,
                         key_mask_target=name_selector_target,
+                        key_match_distance=self.key_match_distance,
+                        **kwargs_action,
                     ),
                     bins=self.mag_bins,
                 )
@@ -614,6 +634,8 @@ class MatchedRefCoaddCompurityTool(MagnitudeTool, MatchedRefCoaddTool):
                         ),
                         key_mask_ref=name_selector_ref,
                         key_mask_target=name_selector_target,
+                        key_match_distance=self.key_match_distance,
+                        **kwargs_action,
                     )
                     setattr(
                         self.process.calculateActions,
@@ -642,6 +664,8 @@ class MatchedRefCoaddCompurityTool(MagnitudeTool, MatchedRefCoaddTool):
                         selector_range_target=RangeSelector(vectorKey=key_mag_target),
                         key_mask_ref=name_selector_ref,
                         key_mask_target=name_selector_target,
+                        key_match_distance=self.key_match_distance,
+                        **kwargs_action,
                     ),
                     bins=self.mag_bins_plot,
                     config_metrics=self.config_metrics,

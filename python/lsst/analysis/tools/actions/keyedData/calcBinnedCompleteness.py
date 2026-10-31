@@ -64,6 +64,16 @@ class CalcBinnedCompletenessAction(KeyedDataAction):
         doc="Key for mask to apply for target objects in purity",
         optional=True,
     )
+    key_mask_ref_match = Field[str](
+        default=None,
+        doc="Key for additional mask to apply for matched reference objects",
+        optional=True,
+    )
+    key_mask_target_match = Field[str](
+        default=None,
+        doc="Key for additional mask to apply for matched target objects",
+        optional=True,
+    )
     name_prefix = Field[str](default="", doc="Field name to append statistic names to")
     name_suffix = Field[str](default="", doc="Field name to append to statistic names")
     selector_range_ref = ConfigurableActionField[RangeSelector](doc="Range selector for reference objects")
@@ -76,6 +86,10 @@ class CalcBinnedCompletenessAction(KeyedDataAction):
             yield self.key_mask_ref, Vector
         if self.key_mask_target:
             yield self.key_mask_target, Vector
+        if self.key_mask_ref_match:
+            yield self.key_mask_ref_match, Vector
+        if self.key_mask_target_match:
+            yield self.key_mask_target_match, Vector
         yield from self.selector_range_ref.getInputSchema()
         yield from self.selector_range_target.getInputSchema()
 
@@ -251,6 +265,13 @@ class CalcBinnedCompletenessAction(KeyedDataAction):
             matched = matched[mask]
             mask_ref = mask_ref[mask]
             mask_target = mask_target[mask]
+        for key_match in (self.key_mask_ref_match, self.key_mask_target_match):
+            if not key_match:
+                continue
+            mask_match = data[key_match]
+            if mask:
+                mask_match = mask_match[mask]
+            matched &= mask_match
 
         matched_ref = matched & mask_ref
         matched_target = matched & mask_target

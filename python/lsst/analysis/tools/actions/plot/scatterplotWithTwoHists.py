@@ -51,7 +51,7 @@ from lsst.utils.plotting import (
 )
 
 from ...interfaces import KeyedData, KeyedDataAction, KeyedDataSchema, PlotAction, Scalar, ScalarType, Vector
-from ...math import nanMedian, nanSigmaMad
+from ...math import nanMedian, nanPercentile, nanSigmaMad
 from ..keyedData.summaryStatistics import SummaryStatisticAction
 from ..scalar import MedianAction
 from ..vector import ConvertFluxToMag, SnSelector
@@ -240,6 +240,34 @@ class ScatterPlotWithTwoHists(PlotAction):
         doc="Maximum number of labels for ticks on the y-axis marginal histogram",
         default=3,
         check=lambda x: x >= 2,
+    )
+    scatter_percentile_limit_upper = Field[float](
+        doc="Upper limit as a percentile beyond which points should be drawn "
+        "as a scatter plot rather than binned. Incompatible with "
+        "scatter_sigmaMad_limit_[lower/upper].",
+        optional=True,
+        default=None,
+    )
+    scatter_percentile_limit_lower = Field[float](
+        doc="Lower limit as a percentile beyond which points should be drawn "
+        "as a scatter plot rather than binned. Incompatible with "
+        "scatter_sigmaMad_limit_[lower/upper].",
+        optional=True,
+        default=None,
+    )
+    scatter_sigmaMad_limit_upper = Field[float](
+        doc="Upper limit as a multiple of sigmaMAD (plus the median) beyond "
+        "which points should be drawn as a scatter plot rather than "
+        "binned. Incompatible with scatter_percentile_limit_[lower/upper].",
+        optional=True,
+        default=3.0,
+    )
+    scatter_sigmaMad_limit_lower = Field[float](
+        doc="Lower limit as a multiple of sigmaMAD (plus the median) beyond "
+        "which points should be drawn as a scatter plot rather than "
+        "binned.Incompatible with scatter_percentile_limit_[lower/upper].",
+        optional=True,
+        default=-3.0,
     )
 
     suffix_x = Field[str](doc="Suffix for all x-axis action inputs", optional=True, default="")
@@ -585,7 +613,8 @@ class ScatterPlotWithTwoHists(PlotAction):
                 xLims[0] = min(xLims[0], xMin)
                 xLims[1] = max(xLims[1], xMax)
 
-            xEdges = np.arange(xMin, xMax, (xMax - xMin) / self.nBins)
+            nBins = int(self.nBins)
+            xEdges = np.linspace(xMin, xMax, nBins + 1)
             medYs = nanMedian(ys)
             fiveSigmaHigh = medYs + 5.0 * sigMadYs
             fiveSigmaLow = medYs - 5.0 * sigMadYs
@@ -608,55 +637,86 @@ class ScatterPlotWithTwoHists(PlotAction):
             countsYs = np.sum(counts, axis=1)
 
             ids = np.where(countsYs > binThresh)[0]
-            xEdgesPlot = xEdges[ids][1:]
-            xEdges = xEdges[ids]
 
             if len(ids) > 1:
+                xEdges = xEdges[np.concatenate([ids, [ids[-1] + 1]])]
+                xBinCens = (xEdges[1:] + xEdges[:-1]) / 2.0
+                nBins = len(xBinCens)
+
                 # Create the codes needed to turn the sigmaMad lines
                 # into a path to speed up checking which points are
                 # inside the area.
-                codes = np.ones(len(xEdgesPlot) * 2) * Path.LINETO
+                codes = np.ones((nBins + 2) * 2) * Path.LINETO
                 codes[0] = Path.MOVETO
                 codes[-1] = Path.CLOSEPOLY
 
-                meds = np.zeros(len(xEdgesPlot))
-                threeSigMadVerts = np.zeros((len(xEdgesPlot) * 2, 2))
-                sigMads = np.zeros(len(xEdgesPlot))
+                meds = np.zeros(nBins)
+                sigMads = np.zeros(nBins)
 
-                for i, xEdge in enumerate(xEdgesPlot):
-                    ids = np.where((xs < xEdge) & (xs > xEdges[i]) & (np.isfinite(ys)))[0]
-                    med = nanMedian(ys[ids])
-                    sigMad = nanSigmaMad(ys[ids])
+                doScatterSigmaMadUpper = self.scatter_sigmaMad_limit_upper is not None
+                doScatterSigmaMadLower = self.scatter_sigmaMad_limit_lower is not None
+                doScatterPercentilesUpper = self.scatter_percentile_limit_upper is not None
+                doScatterPercentilesLower = self.scatter_percentile_limit_lower is not None
+                if doScatter := (
+                    doScatterPercentilesUpper
+                    or doScatterSigmaMadLower
+                    or doScatterPercentilesUpper
+                    or doScatterPercentilesLower
+                ):
+                    scatterLimitVerts = np.zeros(((len(xEdges) + 1) * 2, 2))
+
+                for i, xEdgeLeft in enumerate(xEdges[:-1]):
+                    ids = np.where((xs > xEdgeLeft) & (xs < xEdges[i + 1]) & (np.isfinite(ys)))[0]
+                    values = ys[ids]
+                    med = nanMedian(values)
+                    sigMad = nanSigmaMad(values)
                     meds[i] = med
                     sigMads[i] = sigMad
-                    threeSigMadVerts[i, :] = [xEdge, med + 3 * sigMad]
-                    threeSigMadVerts[-(i + 1), :] = [xEdge, med - 3 * sigMad]
+                    if doScatter:
+                        xMid = xBinCens[i]
+                        if doScatterSigmaMadUpper:
+                            limit_upper = med + self.scatter_sigmaMad_limit_upper * sigMad
+                        elif doScatterPercentilesUpper:
+                            limit_upper = nanPercentile(values, self.scatter_percentile_limit_upper)
+                        else:
+                            limit_upper = np.inf
+                        scatterLimitVerts[i + 1, :] = [xMid, limit_upper]
+                        if doScatterSigmaMadLower:
+                            limit_lower = med + self.scatter_sigmaMad_limit_lower * sigMad
+                        elif doScatterPercentilesLower:
+                            limit_lower = nanPercentile(values, self.scatter_percentile_limit_lower)
+                        else:
+                            limit_lower = -np.inf
+                        scatterLimitVerts[-(i + 2), :] = [xMid, limit_lower]
+                if doScatter:
+                    scatterLimitVerts[0, :] = [xEdges[0], scatterLimitVerts[1, 1]]
+                    scatterLimitVerts[-1, :] = [xEdges[0], scatterLimitVerts[-2, 1]]
+                    scatterLimitVerts[nBins + 1, :] = [xEdges[-1], scatterLimitVerts[nBins, 1]]
+                    scatterLimitVerts[nBins + 2, :] = [xEdges[-1], scatterLimitVerts[nBins + 3, 1]]
 
                 if self.publicationStyle:
                     linecolor = "k"
                 else:
                     linecolor = color
 
-                (medLine,) = ax.plot(xEdgesPlot, meds, linecolor, label="Running Median")
+                (medLine,) = ax.plot(xBinCens, meds, linecolor, label="Running Median")
                 linesForLegend.append(medLine)
-
-                # Make path to check which points lie within one sigma mad
-                threeSigMadPath = Path(threeSigMadVerts, codes)
 
                 if not self.publicationStyle:
                     # Add lines for the median +/- 3 * sigma MAD
                     (threeSigMadLine,) = ax.plot(
-                        xEdgesPlot,
-                        threeSigMadVerts[: len(xEdgesPlot), 1],
+                        xBinCens,
+                        meds + 3.0 * sigMads,
                         linecolor,
                         alpha=0.4,
                         label=r"3$\sigma_{MAD}$",
                     )
-                    ax.plot(xEdgesPlot[::-1], threeSigMadVerts[len(xEdgesPlot) :, 1], linecolor, alpha=0.4)
+                    # This has always plotted in reverse
+                    ax.plot(xBinCens[::-1], (meds - 3.0 * sigMads)[::-1], linecolor, alpha=0.4)
 
                 # Add lines for the median +/- 1 * sigma MAD
                 (sigMadLine,) = ax.plot(
-                    xEdgesPlot,
+                    xBinCens,
                     meds + 1.0 * sigMads,
                     linecolor,
                     alpha=0.8,
@@ -664,21 +724,27 @@ class ScatterPlotWithTwoHists(PlotAction):
                     ls="dashed",
                 )
                 linesForLegend.append(sigMadLine)
-                ax.plot(xEdgesPlot, meds - 1.0 * sigMads, linecolor, alpha=0.8, ls="dashed")
+                ax.plot(xBinCens, meds - 1.0 * sigMads, linecolor, alpha=0.8, ls="dashed")
 
                 if not self.publicationStyle:
                     # Add lines for the median +/- 2 * sigma MAD
                     (twoSigMadLine,) = ax.plot(
-                        xEdgesPlot, meds + 2.0 * sigMads, linecolor, alpha=0.6, label=r"2$\sigma_{MAD}$"
+                        xBinCens, meds + 2.0 * sigMads, linecolor, alpha=0.6, label=r"2$\sigma_{MAD}$"
                     )
                     linesForLegend.append(twoSigMadLine)
                     linesForLegend.append(threeSigMadLine)
-                    ax.plot(xEdgesPlot, meds - 2.0 * sigMads, linecolor, alpha=0.6)
+                    ax.plot(xBinCens, meds - 2.0 * sigMads, linecolor, alpha=0.6)
 
                 # Check which points are outside 3 sigma MAD of the median
                 # and plot these as points.
-                inside = threeSigMadPath.contains_points(np.array([xs, ys]).T)
-                ax.plot(xs[~inside], ys[~inside], ".", ms=5, alpha=0.2, mfc=color, mec="none", zorder=-1)
+                if doScatter:
+                    scatterLimitPath = Path(scatterLimitVerts, codes)
+                    inside = scatterLimitPath.contains_points(np.array([xs, ys]).T)
+                    if self.yLims is not None:
+                        inside |= (ys < self.yLims[0]) | (ys > self.yLims[1])
+                    if self.xLims is not None:
+                        inside |= (xs < self.xLims[0]) | (xs > self.xLims[1])
+                    ax.plot(xs[~inside], ys[~inside], ".", ms=5, alpha=0.2, mfc=color, mec="none", zorder=-1)
 
                 if not self.publicationStyle:
                     # Add some stats text

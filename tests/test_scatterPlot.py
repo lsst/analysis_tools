@@ -192,7 +192,7 @@ class ScatterPlotWithTwoHistsTaskTestCase(lsst.utils.tests.TestCase):
 
         # Set to true to save plots as PNGs
         # Use matplotlib.testing.compare.compare_images if needed
-        save_images = False
+        save_images = True
         if save_images:
             result.savefig(os.path.join(ROOT, "data", "test_scatterPlot.png"))
 

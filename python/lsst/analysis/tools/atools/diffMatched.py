@@ -40,6 +40,7 @@ __all__ = (
     "MatchedRefCoaddDiffPositionTool",
     "MatchedRefCoaddDiffTool",
     "MatchedRefCoaddDiffDistanceZoomTool",
+    "MatchedRefCoaddRatioTool",
     "reconfigure_diff_matched_defaults",
 )
 

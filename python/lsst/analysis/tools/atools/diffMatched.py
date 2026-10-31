@@ -46,6 +46,7 @@ __all__ = (
 
 import copy
 import inspect
+import math
 from abc import abstractmethod
 
 import astropy.units as u
@@ -1264,13 +1265,21 @@ class MatchedRefCoaddDiffDistanceZoomTool(MatchedRefCoaddDiffDistanceTool):
 class MatchedRefCoaddRatioTool(MatchedRefCoaddDiffPlot):
     """Tool for the ratio between two comparable columns."""
 
+    action_numerator = ConfigurableActionField(
+        doc="The action for the numerator",
+        default=LoadVector,
+    )
+    action_divisor = ConfigurableActionField(
+        doc="The action for the divisor",
+        default=LoadVector,
+    )
     key_numerator = Field[str](
         doc="The key for the numerator",
-        optional=False,
+        optional=True,
     )
     key_divisor = Field[str](
         doc="The key for the divisor",
-        optional=False,
+        optional=True,
     )
     log10_y = Field[bool](doc="Whether to take log10 of the ratio", default=True)
     mag_sn = Field[str](default="sersic_err", doc="Flux (magnitude) field to use for S/N binning on plot")
@@ -1278,9 +1287,10 @@ class MatchedRefCoaddRatioTool(MatchedRefCoaddDiffPlot):
     prefix_metric = Field[str](doc="The categorical prefix for metrics (e.g. astrom, photom, morph)")
     # Default coords are in degrees and we want mas
     scale_factor = Field[float](
-        doc="The factor to multiply distances by (e.g. the pixel scale if coordinates have pixel units or "
-        "the desired spherical coordinate unit conversion otherwise)",
-        default=1.0,
+        doc="A factor to multiply the resulting ratio by. Occurs before log10 if log10_y is set.",
+        default=None,
+        optional=True,
+        check=lambda x: (x is None) or math.isfinite(x),
     )
 
     def finalize(self):
@@ -1294,13 +1304,32 @@ class MatchedRefCoaddRatioTool(MatchedRefCoaddDiffPlot):
             name_short_x = self.config_mag_x.name_flux_short
             name_short_y = self.config_mag_y.name_flux_short
 
+            errors = []
+            for action_sub, key_sub, name_sub in (
+                (self.action_numerator, self.key_numerator, "numerator"),
+                (self.action_divisor, self.key_divisor, "divisor"),
+            ):
+                if isinstance(action_sub, LoadVector):
+                    if not action_sub.vectorKey:
+                        if key_sub is None:
+                            errors.append(
+                                f"action_{name_sub} has vectorKey=None but key_{name_sub} is also None;"
+                                f" at least one of these values must be set if the action is LoadVector."
+                            )
+                        else:
+                            action_sub.vectorKey = key_sub
+            if errors:
+                raise RuntimeError(f"{self=} is misconfigured: {errors}")
+
             action = DivideVector(
-                actionA=MultiplyVector(
-                    actionA=ConstantValue(value=self.scale_factor),
-                    actionB=LoadVector(vectorKey=self.key_numerator),
-                ),
-                actionB=LoadVector(vectorKey=self.key_divisor),
+                actionA=self.action_numerator,
+                actionB=self.action_divisor,
             )
+            if self.scale_factor is not None:
+                action = MultiplyVector(
+                    actionA=ConstantValue(value=self.scale_factor),
+                    actionB=action,
+                )
             if self.log10_y:
                 action = Log10Vector(actionA=action)
             self.process.buildActions.diff = action
@@ -1322,6 +1351,13 @@ class MatchedRefCoaddRatioTool(MatchedRefCoaddDiffPlot):
     ):
         if key_flux_meas is not None:
             _set_field_config(self, name="mag_sn", value=key_flux_meas)
+
+    def setDefaults(self):
+        super().setDefaults()
+        # Unfortunately, it doesn't seem possible to let these stay None
+        # in pipelines due to validate sometimes being called before finalize
+        self.action_numerator.vectorKey = ""
+        self.action_divisor.vectorKey = ""
 
 
 def reconfigure_diff_matched_defaults(

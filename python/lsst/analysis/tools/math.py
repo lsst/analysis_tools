@@ -28,6 +28,7 @@ __all__ = (
     "nanMean",
     "nanMin",
     "nanMedian",
+    "nanPercentile",
     "nanSigmaMad",
     "nanStd",
     "power",
@@ -179,6 +180,13 @@ def nanMin(vector: Vector) -> Scalar:
     with warnings.catch_warnings():
         warnings.filterwarnings(filterwarnings_action, numpy_all_nan)
         result = float(np.nanmin(np.asarray(vector)))
+    return cast(Scalar, result)
+
+
+def nanPercentile(vector: Vector, percentile: float, **kwargs) -> Scalar:
+    with warnings.catch_warnings():
+        warnings.filterwarnings(filterwarnings_action, numpy_dof_zero)
+        result = float(np.nanpercentile(np.asarray(vector), percentile, **kwargs))
     return cast(Scalar, result)
 
 

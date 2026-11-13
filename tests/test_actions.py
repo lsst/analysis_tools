@@ -168,6 +168,8 @@ class TestVectorActions(unittest.TestCase):
             "g_iiyy": r[::-1] ** 2,
             "g_iixy": r * r[::-1],
         }
+        for band in ("r", "i"):
+            data[f"{band}_mag"] = -2.5 * np.log10(data[f"{band}_vector"]) + 31.4
 
         self.data = pd.DataFrame.from_dict(data)
 
@@ -332,17 +334,12 @@ class TestVectorActions(unittest.TestCase):
     # def testCalcSn(self): TODO: implement
 
     def testConvertFluxToMag(self):
-        truth = [
-            31.4,
-            29.89485002168,
-            29.0143937264,
-            28.38970004336,
-            27.90514997832,
-        ]
-        action = ConvertFluxToMag(vectorKey="{band}_vector")
-        result = action(self.data, band="i")
-        self._checkSchema(action, ["{band}_vector"])
-        np.testing.assert_array_almost_equal(result, truth)
+        for band in ("r", "i"):
+            truth = self.data[f"{band}_mag"]
+            action = ConvertFluxToMag(vectorKey="{band}_vector")
+            result = action(self.data, band=band)
+            self._checkSchema(action, ["{band}_vector"])
+            np.testing.assert_array_almost_equal(result, truth, decimal=8)
 
     # def testConvertUnits(self): TODO: implement
 

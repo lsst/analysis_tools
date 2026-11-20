@@ -3,19 +3,18 @@ description: |
 parameters:
   color_diff_min: -250
   color_diff_max: 250
-  dist_diff_max: 200
-  dist_chi_max: 5
-  mag_x_min: 17
-  mag_x_max: 31
+  mag_x_min: 16
+  mag_x_max: 29
   mag_diff_min: -1000
   mag_diff_max: 1000
   mag_chi_min: -5
   mag_chi_max: 5
-  pos_diff_min: -100
-  pos_diff_max: 100
+  pos_diff_min: -200
+  pos_diff_max: 200
   pos_chi_min: -5
   pos_chi_max: 5
-  scale_pixel: 200.0
+  select_target_true: "match_candidate"
+  select_target_false: ""
 tasks:
   diff_matched_analysis:
     class: lsst.analysis.tools.tasks.DiffMatchedAnalysisTask

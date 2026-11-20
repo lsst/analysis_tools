@@ -43,6 +43,7 @@ from lsst.analysis.tools.actions.vector import (
     CalcMomentSize,
     CalcRhoStatistics,
     ConvertFluxToMag,
+    ConvertFluxToUncorrectedMag,
     DownselectVector,
     ExtinctionCorrectedMagDiff,
     LoadVector,
@@ -168,8 +169,11 @@ class TestVectorActions(unittest.TestCase):
             "g_iiyy": r[::-1] ** 2,
             "g_iixy": r * r[::-1],
         }
-        for band in ("r", "i"):
-            data[f"{band}_mag"] = -2.5 * np.log10(data[f"{band}_vector"]) + 31.4
+        for idx, band in enumerate(("r", "i")):
+            flux = data[f"{band}_vector"]
+            data[f"{band}_mag"] = -2.5 * np.log10(flux) + 31.4
+            diff = flux * np.linspace(-0.08, 0.01, len(flux))
+            data[f"{band}_apCorr"] = 1.0 - diff
 
         self.data = pd.DataFrame.from_dict(data)
 
@@ -340,6 +344,25 @@ class TestVectorActions(unittest.TestCase):
             result = action(self.data, band=band)
             self._checkSchema(action, ["{band}_vector"])
             np.testing.assert_array_almost_equal(result, truth, decimal=8)
+
+    def testConvertFluxToUncorrectedMag(self):
+        for idx, band in enumerate(("r", "i")):
+            flux = self.data[f"{band}_vector"]
+            apCorr = self.data[f"{band}_apCorr"]
+            apCorrFactor = 1.0 + idx
+            action = ConvertFluxToUncorrectedMag(
+                apCorrFactor=apCorrFactor,
+                apCorrKey="{band}_apCorr",
+                vectorKey="{band}_vector",
+            )
+            result = action(self.data, band=band)
+            self._checkSchema(action, ["{band}_apCorr", "{band}_vector"])
+            true_flux = flux / (1 - apCorrFactor * (1.0 - apCorr))
+            true_mag = -2.5 * np.log10(true_flux) + 31.4
+            np.testing.assert_array_almost_equal(result, true_mag, decimal=8)
+            action.returnFlux = True
+            result = action(self.data, band=band)
+            np.testing.assert_array_almost_equal(result, true_flux, decimal=8)
 
     # def testConvertUnits(self): TODO: implement
 

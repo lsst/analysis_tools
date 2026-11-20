@@ -25,6 +25,7 @@ __all__ = (
     "DownselectVector",
     "MultiCriteriaDownselectVector",
     "ConvertFluxToMag",
+    "ConvertFluxToUncorrectedMag",
     "ConvertUnits",
     "CalcSn",
     "ColorDiff",
@@ -194,16 +195,47 @@ class ColorError(VectorAction):
 class ConvertFluxToMag(VectorAction):
     """Turn nanojanskys into magnitudes."""
 
-    vectorKey = Field[str](doc="Key of flux vector to convert to mags")
+    vectorKey = Field[str](doc="Key of flux vector to convert to mags.")
     fluxUnit = Field[str](doc="Astropy unit of flux vector", default="nJy")
     returnMillimags = Field[bool](doc="Use millimags or not?", default=False)
 
     def getInputSchema(self) -> KeyedDataSchema:
-        return ((self.vectorKey, Vector),)
+        yield self.vectorKey, Vector
 
     def __call__(self, data: KeyedData, **kwargs) -> Vector:
         return fluxToMag(
-            cast(Vector, data[self.vectorKey.format(**kwargs)]),
+            np.array(data[self.vectorKey.format(**kwargs)]),
+            flux_unit=self.fluxUnit,
+            return_millimags=self.returnMillimags,
+        )
+
+
+class ConvertFluxToUncorrectedMag(ConvertFluxToMag):
+    """Convert aperture-corrected flux into an uncorrected magnitude.
+
+    For convenience, the action can be configured to return flux instead."""
+
+    apCorrFactor = Field[float](
+        default=1.0,
+        doc="The multiple of the aperture correction from key_apCorr to apply in inverse."
+        "The uncorrected flux is flux/(1 - factor*(1 - apCorr))",
+    )
+    apCorrKey = Field[str](doc="Key of the aperture correction vector.")
+    returnFlux = Field[bool](default=False, doc="Return the uncorrected flux instead of the magnitude")
+
+    def getInputSchema(self) -> KeyedDataSchema:
+        yield from super().getInputSchema()
+        yield self.apCorrKey, Vector
+
+    def __call__(self, data: KeyedData, **kwargs) -> Vector:
+        flux = np.array(data[self.vectorKey.format(**kwargs)])
+        apCorr = np.array(data[self.apCorrKey.format(**kwargs)])
+        if self.apCorrFactor != 0:
+            flux = flux / (1 - self.apCorrFactor * (1 - apCorr))
+        if self.returnFlux:
+            return flux
+        return fluxToMag(
+            flux,
             flux_unit=self.fluxUnit,
             return_millimags=self.returnMillimags,
         )

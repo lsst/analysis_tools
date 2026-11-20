@@ -39,6 +39,7 @@ from ..actions.vector import (
     CalcMomentSize,
     ConstantValue,
     ConvertFluxToMag,
+    ConvertFluxToUncorrectedMag,
     DownselectVector,
     LoadVector,
     Log10Vector,
@@ -90,6 +91,11 @@ class ExtendednessTool(AnalysisTool):
 class FluxConfig(Config):
     """Configuration for a flux vector to be loaded and potentially plotted."""
 
+    key_apCorr = Field[str](
+        default=None,
+        doc="Format of the aperture correction field corresponding to key_flux.",
+        optional=True,
+    )
     key_flux = Field[str](default=None, doc="Format of the flux field to convert to magnitudes with {band}.")
     key_flux_error = Field[str](default=None, doc="Format of the flux error field.", optional=True)
     name_flux_short = Field[str](
@@ -258,6 +264,13 @@ class MagnitudeTool(ObjectClassTool):
     necessary build actions in their own finalize() methods.
     """
 
+    apCorrFactor = Field[float](
+        default=0.0,
+        doc="The multiple of the aperture correction from key_apCorr to apply in inverse "
+        "to any flux with an aperture correction column. See ConvertFluxToUncorrectedMag"
+        " for details. If zero, no correction is applied.",
+    )
+
     fluxes_default = FluxesDefaultConfig(
         bulge_err=FluxConfig(
             key_flux="{band}_cModel_devFlux",
@@ -266,6 +279,7 @@ class MagnitudeTool(ObjectClassTool):
             name_flux_short="bulge_cModel",
         ),
         cmodel_err=FluxConfig(
+            key_apCorr="{band}_cModel_apCorr",
             key_flux="{band}_cModelFlux",
             key_flux_error="{band}_cModelFluxErr",
             name_flux="CModel",
@@ -284,18 +298,21 @@ class MagnitudeTool(ObjectClassTool):
             name_flux_short="exp",
         ),
         gaap1p0_err=FluxConfig(
+            key_apCorr="{band}_gaap1p0_apCorr",
             key_flux="{band}_gaap1p0Flux",
             key_flux_error="{band}_gaap1p0FluxErr",
             name_flux='GAaP 1.0"',
             name_flux_short="gaap_1p0",
         ),
         kron_err=FluxConfig(
+            key_apCorr="{band}_kron_apCorr",
             key_flux="{band}_kronFlux",
             key_flux_error="{band}_kronFluxErr",
             name_flux="Kron",
             name_flux_short="kron",
         ),
         psf_err=FluxConfig(
+            key_apCorr="{band}_psf_apCorr",
             key_flux="{band}_psfFlux",
             key_flux_error="{band}_psfFluxErr",
             name_flux="PSF",
@@ -351,7 +368,14 @@ class MagnitudeTool(ObjectClassTool):
             self._set_action(
                 self.process.buildActions, f"flux_err_{name}", LoadVector, vectorKey=key_flux_err
             )
-        self._set_action(self.process.buildActions, f"mag_{name}", ConvertFluxToMag, vectorKey=key_flux)
+        kwargs_action = {"vectorKey": key_flux}
+        if (self.apCorrFactor != 0) and config.key_apCorr:
+            kwargs_action["apCorrFactor"] = self.apCorrFactor
+            kwargs_action["apCorrKey"] = config.key_apCorr
+            action = ConvertFluxToUncorrectedMag
+        else:
+            action = ConvertFluxToMag
+        self._set_action(self.process.buildActions, f"mag_{name}", action, **kwargs_action)
         return name
 
     def _config_mag(self, name_mag: str = "mag_x"):

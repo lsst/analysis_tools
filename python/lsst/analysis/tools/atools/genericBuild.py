@@ -361,21 +361,48 @@ class MagnitudeTool(ObjectClassTool):
             name = f"{name}_{band}"
         key_flux = config.key_flux_band(band=band)
         name_flux = f"flux_{name}"
-        self._set_action(self.process.buildActions, name_flux, LoadVector, vectorKey=key_flux)
+        # Need to correct the flux columns in case they're used for e.g. colors
+        if undo_apCorr := ((self.apCorrFactor != 0) and config.key_apCorr):
+            key_apCorr = config.key_apCorr.format(band=band)
+            self._set_action(
+                self.process.buildActions,
+                name_flux,
+                ConvertFluxToUncorrectedMag,
+                vectorKey=key_flux,
+                apCorrKey=key_apCorr,
+                returnFlux=True,
+            )
+        else:
+            self._set_action(self.process.buildActions, name_flux, LoadVector, vectorKey=key_flux)
         if config.key_flux_error is not None:
             # Pre-emptively loaded for e.g. future S/N calculations
             key_flux_err = config.key_flux_error_band(band=band)
+            name_flux_err = f"flux_err_{name}"
+            if undo_apCorr:
+                self._set_action(
+                    self.process.buildActions,
+                    name_flux_err,
+                    ConvertFluxToUncorrectedMag,
+                    vectorKey=key_flux_err,
+                    apCorrKey=key_apCorr,
+                    returnFlux=True,
+                )
+            else:
+                self._set_action(self.process.buildActions, name_flux_err, LoadVector, vectorKey=key_flux_err)
+        # It would be ideal if we could use name_flux instead of key_flux here
+        # but it's not yet possible to have a buildAction depend on another
+        # buildAction, so the redundancy stays
+        name_mag = f"mag_{name}"
+        if undo_apCorr:
             self._set_action(
-                self.process.buildActions, f"flux_err_{name}", LoadVector, vectorKey=key_flux_err
+                self.process.buildActions,
+                name_mag,
+                ConvertFluxToUncorrectedMag,
+                vectorKey=key_flux,
+                apCorrKey=key_apCorr,
             )
-        kwargs_action = {"vectorKey": key_flux}
-        if (self.apCorrFactor != 0) and config.key_apCorr:
-            kwargs_action["apCorrFactor"] = self.apCorrFactor
-            kwargs_action["apCorrKey"] = config.key_apCorr
-            action = ConvertFluxToUncorrectedMag
         else:
-            action = ConvertFluxToMag
-        self._set_action(self.process.buildActions, f"mag_{name}", action, **kwargs_action)
+            self._set_action(self.process.buildActions, name_mag, ConvertFluxToMag, vectorKey=key_flux)
         return name
 
     def _config_mag(self, name_mag: str = "mag_x"):

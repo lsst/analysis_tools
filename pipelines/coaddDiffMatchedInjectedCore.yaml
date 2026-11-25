@@ -1,32 +1,491 @@
 description: |
   Matched difference (measured vs reference) plots/metrics
+parameters:
+  apCorr_factor: 1.0
+  color_diff_min: -250
+  color_diff_max: 250
+  color_diff_zoom_min: -40
+  color_diff_zoom_max: 40
+  dist_diff_max: 200
+  dist_chi_max: 5
+  mag_x_min: 18
+  mag_x_max: 28
+  mag_diff_min: -1000
+  mag_diff_max: 1000
+  mag_diff_zoom_min: -100
+  mag_diff_zoom_max: 100
+  mag_chi_min: -5
+  mag_chi_max: 5
+  pos_diff_min: -200
+  pos_diff_max: 200
+  pos_chi_min: -5
+  pos_chi_max: 5
 tasks:
-  analyze_matched_injected:
+  analyzeMatchedObjects:
     class: lsst.analysis.tools.tasks.DiffMatchedAnalysisTask
     config:
-      connections.inputName: matched_injected_deepCoadd_catalog_tract_injected_objectTable_tract
-      connections.outputName: matched_injected_deepCoadd_catalog_tract_injected_objectTable_tract
+      connections.inputName: matched_injected_deep_coadd_predetection_catalog_tract_object
+      connections.outputName: matched_injected_deep_coadd_predetection_catalog_tract_object
 
       atools.matchedRefCompleteness: MatchedRefCoaddCompurityTool
+      atools.matchedRefCompleteness.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefCompleteness.selector_all: selector_all
+
+      atools.matchedRefCompletenessModelExtend: MatchedRefCoaddCompurityTool
+      atools.matchedRefCompletenessModelExtend.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefCompletenessModelExtend.selector_all: selector_all
+      atools.matchedRefCompletenessModelExtend.selector_galaxy: selector_galaxy
+      atools.matchedRefCompletenessModelExtend.selector_star: selector_star
+      atools.matchedRefCompletenessModelExtend.mag_target: sersic_err
+
       atools.matchedRefAngularSeparationDiff: MatchedRefCoaddDiffDistanceTool
-      atools.matchedRefAngularSeparationDiffZoom: MatchedRefCoaddDiffDistanceZoomTool
-      atools.matchedRefAngularSeparationChi: MatchedRefCoaddChiDistanceTool
-      atools.matchedRefPsfColorDiff: MatchedRefCoaddDiffColorTool
-      atools.matchedRefPsfColorDiffZoom: MatchedRefCoaddDiffColorZoomTool
-      atools.matchedRefPsfColorChi: MatchedRefCoaddChiColorTool
+      atools.matchedRefAngularSeparationDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefAngularSeparationDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefAngularSeparationDiff.produce.plot.yLims: lims_dist_diff
+
+      atools.matchedRefAngularSeparationChi: MatchedRefCoaddDiffDistanceTool
+      atools.matchedRefAngularSeparationChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefAngularSeparationChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefAngularSeparationChi.produce.plot.yLims: lims_dist_chi
+      atools.matchedRefAngularSeparationChi.compute_chi: true
+
+      atools.matchedRefPositionRaDiff: MatchedRefCoaddDiffPositionTool
+      atools.matchedRefPositionRaDiff.coord_meas: coord_ra
+      atools.matchedRefPositionRaDiff.coord_ref: ref_ra
+      atools.matchedRefPositionRaDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPositionRaDiff.produce.plot.yLims: lims_pos_diff
+
+      atools.matchedRefPositionRaChi: MatchedRefCoaddDiffPositionTool
+      atools.matchedRefPositionRaChi.coord_meas: coord_ra
+      atools.matchedRefPositionRaChi.coord_ref: ref_ra
+      atools.matchedRefPositionRaChi.coord_ref_cos: ref_dec
+      atools.matchedRefPositionRaChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPositionRaChi.produce.plot.yLims: lims_pos_chi
+      atools.matchedRefPositionRaChi.compute_chi: true
+
+      atools.matchedRefPositionDecDiff: MatchedRefCoaddDiffPositionTool
+      atools.matchedRefPositionDecDiff.coord_meas: coord_dec
+      atools.matchedRefPositionDecDiff.coord_ref: ref_dec
+      atools.matchedRefPositionDecDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPositionDecDiff.produce.plot.yLims: lims_pos_diff
+
+      atools.matchedRefPositionDecChi: MatchedRefCoaddDiffPositionTool
+      atools.matchedRefPositionDecChi.coord_meas: coord_dec
+      atools.matchedRefPositionDecChi.coord_ref: ref_dec
+      atools.matchedRefPositionDecChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPositionDecChi.produce.plot.yLims: lims_pos_chi
+      atools.matchedRefPositionDecChi.compute_chi: true
+
+      atools.matchedRefPositionSersicRaDiff: MatchedRefCoaddDiffPositionTool
+      atools.matchedRefPositionSersicRaDiff.coord_meas: sersic_ra
+      atools.matchedRefPositionSersicRaDiff.coord_ref: ref_ra
+      atools.matchedRefPositionSersicRaDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPositionSersicRaDiff.produce.plot.yLims: lims_pos_diff
+
+      atools.matchedRefPositionSersicRaChi: MatchedRefCoaddDiffPositionTool
+      atools.matchedRefPositionSersicRaChi.coord_meas: sersic_ra
+      atools.matchedRefPositionSersicRaChi.coord_ref: ref_ra
+      atools.matchedRefPositionSersicRaChi.coord_ref_cos: ref_dec
+      atools.matchedRefPositionSersicRaChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPositionSersicRaChi.produce.plot.yLims: lims_pos_chi
+      atools.matchedRefPositionSersicRaChi.compute_chi: true
+
+      atools.matchedRefPositionSersicDecDiff: MatchedRefCoaddDiffPositionTool
+      atools.matchedRefPositionSersicDecDiff.coord_meas: sersic_dec
+      atools.matchedRefPositionSersicDecDiff.coord_ref: ref_dec
+      atools.matchedRefPositionSersicDecDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPositionSersicDecDiff.produce.plot.yLims: lims_pos_diff
+
+      atools.matchedRefPositionSersicDecChi: MatchedRefCoaddDiffPositionTool
+      atools.matchedRefPositionSersicDecChi.coord_meas: sersic_dec
+      atools.matchedRefPositionSersicDecChi.coord_ref: ref_dec
+      atools.matchedRefPositionSersicDecChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPositionSersicDecChi.produce.plot.yLims: lims_pos_chi
+      atools.matchedRefPositionSersicDecChi.compute_chi: true
+
+      atools.matchedRefAp12MagDiff: MatchedRefCoaddDiffMagTool
+      atools.matchedRefAp12MagDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefAp12MagDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefAp12MagDiff.fluxes: ap12_err_config
+      atools.matchedRefAp12MagDiff.mag_y: ap12_err
+      atools.matchedRefAp12MagDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefAp12MagDiff.produce.plot.yLims: lims_mag_diff
+
+      atools.matchedRefAp12MagDiffZoom: MatchedRefCoaddDiffMagZoomTool
+      atools.matchedRefAp12MagDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefAp12MagDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefAp12MagDiffZoom.fluxes: ap12_err_config
+      atools.matchedRefAp12MagDiffZoom.mag_y: ap12_err
+      atools.matchedRefAp12MagDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefAp12MagDiffZoom.produce.plot.yLims: lims_mag_diff_zoom
+
+      atools.matchedRefAp12MagChi: MatchedRefCoaddChiMagTool
+      atools.matchedRefAp12MagChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefAp12MagChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefAp12MagChi.fluxes: ap12_err_config
+      atools.matchedRefAp12MagChi.mag_y: ap12_err
+      atools.matchedRefAp12MagChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefAp12MagChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefCModelMagDiff: MatchedRefCoaddDiffMagTool
+      atools.matchedRefCModelMagDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefCModelMagDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefCModelMagDiff.mag_y: cmodel_err
+      atools.matchedRefCModelMagDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefCModelMagDiff.produce.plot.yLims: lims_mag_diff
+
+      atools.matchedRefCModelMagDiffZoom: MatchedRefCoaddDiffMagZoomTool
+      atools.matchedRefCModelMagDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefCModelMagDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefCModelMagDiffZoom.mag_y: cmodel_err
+      atools.matchedRefCModelMagDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefCModelMagDiffZoom.produce.plot.yLims: lims_mag_diff_zoom
+
+      atools.matchedRefCModelMagChi: MatchedRefCoaddChiMagTool
+      atools.matchedRefCModelMagChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefCModelMagChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefCModelMagChi.mag_y: cmodel_err
+      atools.matchedRefCModelMagChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefCModelMagChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefGaap1p0MagDiff: MatchedRefCoaddDiffMagTool
+      atools.matchedRefGaap1p0MagDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaap1p0MagDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaap1p0MagDiff.mag_y: gaap1p0_err
+      atools.matchedRefGaap1p0MagDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaap1p0MagDiff.produce.plot.yLims: lims_mag_diff
+
+      atools.matchedRefGaap1p0MagDiffZoom: MatchedRefCoaddDiffMagZoomTool
+      atools.matchedRefGaap1p0MagDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaap1p0MagDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaap1p0MagDiffZoom.mag_y: gaap1p0_err
+      atools.matchedRefGaap1p0MagDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaap1p0MagDiffZoom.produce.plot.yLims: lims_mag_diff_zoom
+
+      atools.matchedRefGaap1p0MagChi: MatchedRefCoaddChiMagTool
+      atools.matchedRefGaap1p0MagChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaap1p0MagChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaap1p0MagChi.mag_y: gaap1p0_err
+      atools.matchedRefGaap1p0MagChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaap1p0MagChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefGaapPsfMagDiff: MatchedRefCoaddDiffMagTool
+      atools.matchedRefGaapPsfMagDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaapPsfMagDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaapPsfMagDiff.fluxes: gaapPsf_err_config
+      atools.matchedRefGaapPsfMagDiff.mag_y: gaapPsf_err
+      atools.matchedRefGaapPsfMagDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaapPsfMagDiff.produce.plot.yLims: lims_mag_diff
+
+      atools.matchedRefGaapPsfMagDiffZoom: MatchedRefCoaddDiffMagZoomTool
+      atools.matchedRefGaapPsfMagDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaapPsfMagDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaapPsfMagDiffZoom.fluxes: gaapPsf_err_config
+      atools.matchedRefGaapPsfMagDiffZoom.mag_y: gaapPsf_err
+      atools.matchedRefGaapPsfMagDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaapPsfMagDiffZoom.produce.plot.yLims: lims_mag_diff_zoom
+
+      atools.matchedRefGaapPsfMagChi: MatchedRefCoaddChiMagTool
+      atools.matchedRefGaapPsfMagChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaapPsfMagChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaapPsfMagChi.fluxes: gaapPsf_err_config
+      atools.matchedRefGaapPsfMagChi.mag_y: gaapPsf_err
+      atools.matchedRefGaapPsfMagChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaapPsfMagChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefKronMagDiff: MatchedRefCoaddDiffMagTool
+      atools.matchedRefKronMagDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefKronMagDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefKronMagDiff.mag_y: kron_err
+      atools.matchedRefKronMagDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefKronMagDiff.produce.plot.yLims: lims_mag_diff
+
+      atools.matchedRefKronMagDiffZoom: MatchedRefCoaddDiffMagZoomTool
+      atools.matchedRefKronMagDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefKronMagDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefKronMagDiffZoom.mag_y: kron_err
+      atools.matchedRefKronMagDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefKronMagDiffZoom.produce.plot.yLims: lims_mag_diff_zoom
+
+      atools.matchedRefKronMagChi: MatchedRefCoaddChiMagTool
+      atools.matchedRefKronMagChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefKronMagChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefKronMagChi.mag_y: kron_err
+      atools.matchedRefKronMagChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefKronMagChi.produce.plot.yLims: lims_mag_chi
+
       atools.matchedRefPsfMagDiff: MatchedRefCoaddDiffMagTool
+      atools.matchedRefPsfMagDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefPsfMagDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefPsfMagDiff.mag_y: psf_err
+      atools.matchedRefPsfMagDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPsfMagDiff.produce.plot.yLims: lims_mag_diff
+
       atools.matchedRefPsfMagDiffZoom: MatchedRefCoaddDiffMagZoomTool
+      atools.matchedRefPsfMagDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefPsfMagDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefPsfMagDiffZoom.mag_y: psf_err
+      atools.matchedRefPsfMagDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPsfMagDiffZoom.produce.plot.yLims: lims_mag_diff_zoom
+
       atools.matchedRefPsfMagChi: MatchedRefCoaddChiMagTool
-      atools.matchedRefPositionRaDiff: MatchedRefCoaddDiffCoordRaTool
-      atools.matchedRefPositionRaDiffZoom: MatchedRefCoaddDiffCoordRaZoomTool
-      atools.matchedRefPositionRaChi: MatchedRefCoaddChiCoordRaTool
-      atools.matchedRefPositionDecDiff: MatchedRefCoaddDiffCoordDecTool
-      atools.matchedRefPositionDecDiffZoom: MatchedRefCoaddDiffCoordDecZoomTool
-      atools.matchedRefPositionDecChi: MatchedRefCoaddChiCoordDecTool
+      atools.matchedRefPsfMagChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefPsfMagChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefPsfMagChi.mag_y: psf_err
+      atools.matchedRefPsfMagChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPsfMagChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefSersicMagDiff: MatchedRefCoaddDiffMagTool
+      atools.matchedRefSersicMagDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefSersicMagDiff.mag_y: sersic_err
+      atools.matchedRefSersicMagDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefSersicMagDiff.produce.plot.yLims: lims_mag_diff
+
+      atools.matchedRefSersicMagDiffZoom: MatchedRefCoaddDiffMagZoomTool
+      atools.matchedRefSersicMagDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefSersicMagDiffZoom.mag_y: sersic_err
+      atools.matchedRefSersicMagDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefSersicMagDiffZoom.produce.plot.yLims: lims_mag_diff_zoom
+
+      atools.matchedRefSersicMagChi: MatchedRefCoaddChiMagTool
+      atools.matchedRefSersicMagChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefSersicMagChi.mag_y: sersic_err
+      atools.matchedRefSersicMagChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefSersicMagChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefAp12ColorDiff: MatchedRefCoaddDiffColorTool
+      atools.matchedRefAp12ColorDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefAp12ColorDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefAp12ColorDiff.fluxes: ap12_err_config
+      atools.matchedRefAp12ColorDiff.mag_y1: ap12_err
+      atools.matchedRefAp12ColorDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefAp12ColorDiff.produce.plot.yLims: lims_color_diff
+
+      atools.matchedRefAp12ColorDiffZoom: MatchedRefCoaddDiffColorZoomTool
+      atools.matchedRefAp12ColorDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefAp12ColorDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefAp12ColorDiffZoom.fluxes: ap12_err_config
+      atools.matchedRefAp12ColorDiffZoom.mag_y1: ap12_err
+      atools.matchedRefAp12ColorDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefAp12ColorDiffZoom.produce.plot.yLims: lims_color_diff_zoom
+
+      atools.matchedRefAp12ColorChi: MatchedRefCoaddChiColorTool
+      atools.matchedRefAp12ColorChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefAp12ColorChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefAp12ColorChi.fluxes: ap12_err_config
+      atools.matchedRefAp12ColorChi.mag_y1: ap12_err
+      atools.matchedRefAp12ColorChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefAp12ColorChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefCModelColorDiff: MatchedRefCoaddDiffColorTool
+      atools.matchedRefCModelColorDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefCModelColorDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefCModelColorDiff.mag_y1: cmodel_err
+      atools.matchedRefCModelColorDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefCModelColorDiff.produce.plot.yLims: lims_color_diff
+
+      atools.matchedRefCModelColorDiffZoom: MatchedRefCoaddDiffColorZoomTool
+      atools.matchedRefCModelColorDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefCModelColorDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefCModelColorDiffZoom.mag_y1: cmodel_err
+      atools.matchedRefCModelColorDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefCModelColorDiffZoom.produce.plot.yLims: lims_color_diff_zoom
+
+      atools.matchedRefCModelColorChi: MatchedRefCoaddChiColorTool
+      atools.matchedRefCModelColorChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefCModelColorChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefCModelColorChi.mag_y1: cmodel_err
+      atools.matchedRefCModelColorChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefCModelColorChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefGaap1p0ColorDiff: MatchedRefCoaddDiffColorTool
+      atools.matchedRefGaap1p0ColorDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaap1p0ColorDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaap1p0ColorDiff.mag_y1: gaap1p0_err
+      atools.matchedRefGaap1p0ColorDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaap1p0ColorDiff.produce.plot.yLims: lims_color_diff
+
+      atools.matchedRefGaap1p0ColorDiffZoom: MatchedRefCoaddDiffColorZoomTool
+      atools.matchedRefGaap1p0ColorDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaap1p0ColorDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaap1p0ColorDiffZoom.mag_y1: gaap1p0_err
+      atools.matchedRefGaap1p0ColorDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaap1p0ColorDiffZoom.produce.plot.yLims: lims_color_diff_zoom
+
+      atools.matchedRefGaap1p0ColorChi: MatchedRefCoaddChiColorTool
+      atools.matchedRefGaap1p0ColorChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaap1p0ColorChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaap1p0ColorChi.mag_y1: gaap1p0_err
+      atools.matchedRefGaap1p0ColorChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaap1p0ColorChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefGaapPsfColorDiff: MatchedRefCoaddDiffColorTool
+      atools.matchedRefGaapPsfColorDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaapPsfColorDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaapPsfColorDiff.fluxes: gaapPsf_err_config
+      atools.matchedRefGaapPsfColorDiff.mag_y1: gaapPsf_err
+      atools.matchedRefGaapPsfColorDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaapPsfColorDiff.produce.plot.yLims: lims_color_diff
+
+      atools.matchedRefGaapPsfColorDiffZoom: MatchedRefCoaddDiffColorZoomTool
+      atools.matchedRefGaapPsfColorDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaapPsfColorDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaapPsfColorDiffZoom.fluxes: gaapPsf_err_config
+      atools.matchedRefGaapPsfColorDiffZoom.mag_y1: gaapPsf_err
+      atools.matchedRefGaapPsfColorDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaapPsfColorDiffZoom.produce.plot.yLims: lims_color_diff_zoom
+
+      atools.matchedRefGaapPsfColorChi: MatchedRefCoaddChiColorTool
+      atools.matchedRefGaapPsfColorChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefGaapPsfColorChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefGaapPsfColorChi.fluxes: gaapPsf_err_config
+      atools.matchedRefGaapPsfColorChi.mag_y1: gaapPsf_err
+      atools.matchedRefGaapPsfColorChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefGaapPsfColorChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefKronColorDiff: MatchedRefCoaddDiffColorTool
+      atools.matchedRefKronColorDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefKronColorDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefKronColorDiff.mag_y1: kron_err
+      atools.matchedRefKronColorDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefKronColorDiff.produce.plot.yLims: lims_color_diff
+
+      atools.matchedRefKronColorDiffZoom: MatchedRefCoaddDiffColorZoomTool
+      atools.matchedRefKronColorDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefKronColorDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefKronColorDiffZoom.mag_y1: kron_err
+      atools.matchedRefKronColorDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefKronColorDiffZoom.produce.plot.yLims: lims_color_diff_zoom
+
+      atools.matchedRefKronColorChi: MatchedRefCoaddChiColorTool
+      atools.matchedRefKronColorChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefKronColorChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefKronColorChi.mag_y1: kron_err
+      atools.matchedRefKronColorChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefKronColorChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefPsfColorDiff: MatchedRefCoaddDiffColorTool
+      atools.matchedRefPsfColorDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefPsfColorDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefPsfColorDiff.mag_y1: psf_err
+      atools.matchedRefPsfColorDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPsfColorDiff.produce.plot.yLims: lims_color_diff
+
+      atools.matchedRefPsfColorDiffZoom: MatchedRefCoaddDiffColorZoomTool
+      atools.matchedRefPsfColorDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefPsfColorDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefPsfColorDiffZoom.mag_y1: psf_err
+      atools.matchedRefPsfColorDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPsfColorDiffZoom.produce.plot.yLims: lims_color_diff_zoom
+
+      atools.matchedRefPsfColorChi: MatchedRefCoaddChiColorTool
+      atools.matchedRefPsfColorChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefPsfColorChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefPsfColorChi.mag_y1: psf_err
+      atools.matchedRefPsfColorChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefPsfColorChi.produce.plot.yLims: lims_mag_chi
+
+      atools.matchedRefSersicColorDiff: MatchedRefCoaddDiffColorTool
+      atools.matchedRefSersicColorDiff.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefSersicColorDiff.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefSersicColorDiff.mag_y1: sersic_err
+      atools.matchedRefSersicColorDiff.produce.plot.xLims: lims_mag_x
+      atools.matchedRefSersicColorDiff.produce.plot.yLims: lims_color_diff
+
+      atools.matchedRefSersicColorDiffZoom: MatchedRefCoaddDiffColorZoomTool
+      atools.matchedRefSersicColorDiffZoom.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefSersicColorDiffZoom.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefSersicColorDiffZoom.mag_y1: sersic_err
+      atools.matchedRefSersicColorDiffZoom.produce.plot.xLims: lims_mag_x
+      atools.matchedRefSersicColorDiffZoom.produce.plot.yLims: lims_color_diff_zoom
+
+      atools.matchedRefSersicColorChi: MatchedRefCoaddChiColorTool
+      atools.matchedRefSersicColorChi.prep.selectors.match_candidate: selector_candidate
+      atools.matchedRefSersicColorChi.apCorrFactor: parameters.apCorr_factor
+      atools.matchedRefSersicColorChi.mag_y1: sersic_err
+      atools.matchedRefSersicColorChi.produce.plot.xLims: lims_mag_x
+      atools.matchedRefSersicColorChi.produce.plot.yLims: lims_mag_chi
+
+#      atools.matchedRefSizeRatioSersic: MatchedRefCoaddRatioTool
+#      atools.matchedRefSizeRatioSersic.prep.selectors.match_candidate: selector_candidate
+#      atools.matchedRefSizeRatioSersic.selector_all: selector_all
+#      atools.matchedRefSizeRatioSersic.key_numerator: sersic_reff_major
+#      atools.matchedRefSizeRatioSersic.key_divisor: ref_sersic_sersic_vis_radius
+#      atools.matchedRefSizeRatioSersic.name_short_ratio: sersic_reff_major_ratio
+#      atools.matchedRefSizeRatioSersic.prefix_metric: morph
+#      atools.matchedRefSizeRatioSersic.produce.plot.xLims: lims_mag_x
+#      atools.matchedRefSizeRatioSersic.produce.plot.yLims: (-1, 1)
+#      atools.matchedRefSizeRatioSersic.produce.plot.yAxisLabel: "log10($R_{eff,major,Rubin}$/$R_{eff,major,Euclid}$) (Sérsic)"
 
       python: |
         from lsst.analysis.tools.atools.diffMatched import *
+        from lsst.analysis.tools.atools.genericBuild import FluxConfig, FluxesDefaultConfig
+        from lsst.analysis.tools.actions.vector.selectors import (
+          CompositeSelector, FlagSelector, GalaxySelector, InjectedGalaxySelector, InjectedStarSelector,
+          StarSelector, ThresholdSelector,
+        )
+
+        InjectedGalaxySelector.key_class.default = "ref_r_comp1_source_type"
+        InjectedStarSelector.key_class.default = "ref_r_comp1_source_type"
+
+        selector_all = ThresholdSelector(op="eq", vectorKey="match_candidate", threshold=1)
+        selector_galaxy = GalaxySelector(
+            vectorKey="griz_model_extendedness", extendedness_minimum=0.2,
+        )
+        selector_star = StarSelector(
+            vectorKey="griz_model_extendedness", extendedness_maximum=0.2,
+        )
+
+        selector_candidate = CompositeSelector(combine_by_and=False)
+        selector_candidate.selectors.ref = FlagSelector(selectWhenTrue=["ref_match_candidate"])
+        selector_candidate.selectors.target = FlagSelector(selectWhenTrue=["match_candidate"])
 
         reconfigure_diff_matched_defaults(
-          context="injection", use_any=False, use_galaxies=False, key_flux_meas="psf",
+          config=config,
+          context="injection",
+          key_flux_meas="sersic_err",
+          use_any=True,
+          use_galaxies=True,
+          use_stars=True,
         )
+
+        ap12_err_config = {
+          "ap12_err": FluxConfig(
+              key_flux="{band}_ap12Flux",
+              key_flux_error="{band}_ap12FluxErr",
+              name_flux="12px radius aperture",
+              name_flux_short="ap12",
+          )
+        }
+
+        gaapPsf_err_config = {
+          "gaapPsf_err": FluxConfig(
+              key_flux="{band}_gaapPsfFlux",
+              key_flux_error="{band}_gaapPsfFluxErr",
+              name_flux="GAaP PSF",
+              name_flux_short="gaap_psf",
+          )
+        }
+
+        gaussian_err_config = {
+          "gaussian_err": FluxConfig(
+              key_flux="{band}_gaussianFlux",
+              key_flux_error="{band}_gaussianFluxErr",
+              name_flux="Gaussian",
+              name_flux_short="gauss",
+          )
+        }
+
+        mag_low_min = int(parameters.mag_x_min * 1000)
+        mag_low_max = int(parameters.mag_x_max * 1000)
+
+        lims_color_diff = (parameters.color_diff_min, parameters.color_diff_max)
+        lims_color_diff_zoom = (parameters.color_diff_zoom_min, parameters.color_diff_zoom_max)
+        lims_dist_diff = (0., parameters.dist_diff_max)
+        lims_dist_chi = (0., parameters.dist_chi_max)
+        lims_mag_x = (parameters.mag_x_min, parameters.mag_x_max)
+        lims_mag_chi = (parameters.mag_chi_min, parameters.mag_chi_max)
+        lims_mag_diff = (parameters.mag_diff_min, parameters.mag_diff_max)
+        lims_mag_diff_zoom = (parameters.mag_diff_zoom_min, parameters.mag_diff_zoom_max)
+        lims_pos_chi = (parameters.pos_chi_min, parameters.pos_chi_max)
+        lims_pos_diff = (parameters.pos_diff_min, parameters.pos_diff_max)

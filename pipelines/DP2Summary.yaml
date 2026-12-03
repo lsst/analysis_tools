@@ -29,6 +29,15 @@ tasks:
     config:
       connections.metricBundleName: "object_ref_match_astrom_metrics"
       connections.outputTableName: "object_ref_match_astrom_metrics_table"
+  refCatObjectTract:
+    class: lsst.analysis.tools.tasks.refCatObjectAnalysis.RefCatObjectAnalysisTask
+    config:
+      atools.astromDiffDecSkyPlot: TargetRefCatDeltaDecSkyPlot
+      atools.astromDiffDecSkyPlot.produce.publicationStyle: true
+      atools.astromDiffDecSkyPlot.produce.fixAroundZero: true
+      python: |
+        from lsst.analysis.tools.atools import *
+        from lsst.analysis.tools.contexts import *      
   objectTableCoreRefCatMatchWholeSkyPlot:
     class: lsst.analysis.tools.tasks.WholeSkyAnalysisTask
     config:
@@ -37,14 +46,14 @@ tasks:
       file: $ANALYSIS_TOOLS_DIR/config/objectTableCoreRefCatMatchWholeSkyPlot_dp2Pub.py
       python: |
         from lsst.analysis.tools.atools import *
-  makeMetricTableObjectParentTableCore:
-    class: lsst.analysis.tools.tasks.MakeMetricTableTask
-    config:
-      connections.metricBundleName: "object_parent_metrics"
-      connections.outputTableName: "object_parent_metrics_table"
-  objectParentTableCoreWholeSkyPlot:
-    class: lsst.analysis.tools.tasks.WholeSkyAnalysisTask
-    config:
-      connections.inputName: "object_parent_metrics_table"
-      connections.outputName: "objectParentTableCore_wholeSky"
-      file: $ANALYSIS_TOOLS_DIR/config/objectParentTableCoreWholeSkyPlot_dp2Pub.py
+  # makeMetricTableObjectParentTableCore:
+  #   class: lsst.analysis.tools.tasks.MakeMetricTableTask
+  #   config:
+  #     connections.metricBundleName: "object_parent_metrics"
+  #     connections.outputTableName: "object_parent_metrics_table"
+  # objectParentTableCoreWholeSkyPlot:
+  #   class: lsst.analysis.tools.tasks.WholeSkyAnalysisTask
+  #   config:
+  #     connections.inputName: "object_parent_metrics_table"
+  #     connections.outputName: "objectParentTableCore_wholeSky"
+  #     file: $ANALYSIS_TOOLS_DIR/config/objectParentTableCoreWholeSkyPlot_dp2Pub.py

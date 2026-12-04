@@ -414,6 +414,10 @@ class ScatterPlotWithTwoHists(PlotAction):
     yAxisLabel = Field[str](doc="Label to use for the y axis", optional=False)
     magLabel = Field[str](doc="Label to use for the magnitudes used for SNR", optional=False)
 
+    hlineValues = ListField[float](
+        doc="y-axis values to draw a horizontal line for.",
+        default=[0.0],
+    )
     legendLocation = Field[str](doc="Legend position within main plot", default="upper left")
     nBins = Field[float](doc="Number of bins on x axis", default=40.0)
     plot2DHist = Field[bool](
@@ -1144,7 +1148,8 @@ class ScatterPlotWithTwoHists(PlotAction):
                 linesForLegend.append(sigMadLine)
 
         # Add a horizontal reference line at 0 to the scatter plot
-        ax.axhline(0, color=kwargs["hlineColor"], ls=kwargs["hlineStyle"], alpha=0.7, zorder=-2)
+        for y_value in self.hlineValues:
+            ax.axhline(y_value, color=kwargs["hlineColor"], ls=kwargs["hlineStyle"], alpha=0.7, zorder=-2)
 
         # Set the scatter plot limits
         suf_x = self.suffix_y

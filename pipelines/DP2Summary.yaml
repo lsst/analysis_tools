@@ -32,6 +32,7 @@ tasks:
   refCatObjectTract:
     class: lsst.analysis.tools.tasks.refCatObjectAnalysis.RefCatObjectAnalysisTask
     config:
+      doProducePlots: False
       atools.astromDiffDecSkyPlot: TargetRefCatDeltaDecSkyPlot
       atools.astromDiffDecSkyPlot.produce.publicationStyle: true
       atools.astromDiffDecSkyPlot.produce.fixAroundZero: true

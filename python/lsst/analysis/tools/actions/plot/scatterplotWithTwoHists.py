@@ -29,8 +29,9 @@ from typing import NamedTuple, cast
 
 import matplotlib.colors
 import matplotlib.patheffects as pathEffects
+import matplotlib.transforms as mtransforms
 import numpy as np
-from matplotlib import gridspec
+from matplotlib import gridspec, rcParams
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
 from matplotlib.figure import Figure
@@ -38,9 +39,8 @@ from matplotlib.path import Path
 from matplotlib.ticker import LogFormatterMathtext, NullFormatter
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
-from lsst.pex.config import Field
+from lsst.pex.config import Config, ConfigField, Field, ListField
 from lsst.pex.config.configurableActions import ConfigurableActionField
-from lsst.pex.config.listField import ListField
 from lsst.utils.plotting import (
     galaxies_cmap,
     galaxies_color,
@@ -56,6 +56,185 @@ from ..keyedData.summaryStatistics import SummaryStatisticAction
 from ..scalar import MedianAction
 from ..vector import ConvertFluxToMag, SnSelector
 from .plotUtils import addPlotInfo, addSummaryPlot, generateSummaryStats
+
+
+def _get_hexbin_counts_indices(
+    x,
+    y,
+    C=None,
+    gridsize=100,
+    reduce_C_function=np.mean,
+    xscale="linear",
+    yscale="linear",
+    extent=None,
+):
+    """Get the indices of the hex bins for a set of points.
+
+    This method is unfortunately just a copy of matplotlib.axes.Axes.hexbin
+    that returns the index of the hex each x, y is within.
+
+    Parameters
+    ----------
+    x, y : array-like
+        The data positions. *x* and *y* must be of the same length.
+
+    C : array-like, optional
+        If given, these values are accumulated in the bins. Otherwise,
+        every point has a value of 1. Must be of the same length as *x*
+        and *y*.
+
+    gridsize : int or (int, int), default: 100
+        If a single int, the number of hexagons in the *x*-direction.
+        The number of hexagons in the *y*-direction is chosen such that
+        the hexagons are approximately regular.
+
+        Alternatively, if a tuple (*nx*, *ny*), the number of hexagons
+        in the *x*-direction and the *y*-direction. In the
+        *y*-direction, counting is done along vertically aligned
+        hexagons, not along the zig-zag chains of hexagons; see the
+        matplotlib docs for details.
+
+    xscale : {'linear', 'log'}, default: 'linear'
+        Use a linear or log10 scale on the horizontal axis.
+
+    yscale : {'linear', 'log'}, default: 'linear'
+        Use a linear or log10 scale on the vertical axis.
+        extent : 4-tuple of float, default: *None*
+            The limits of the bins (xmin, xmax, ymin, ymax).
+            The default assigns the limits based on
+            *gridsize*, *x*, *y*, *xscale* and *yscale*.
+
+            If *xscale* or *yscale* is set to 'log', the limits are
+            expected to be the exponent for a power of 10. E.g. for
+            x-limits of 1 and 50 in 'linear' scale and y-limits
+            of 10 and 1000 in 'log' scale, enter (1, 50, 1, 3).
+
+    extent : 4-tuple of float, default: *None*
+        The limits of the bins (xmin, xmax, ymin, ymax).
+        The default assigns the limits based on
+        *gridsize*, *x*, *y*, *xscale* and *yscale*.
+
+        If *xscale* or *yscale* is set to 'log', the limits are
+        expected to be the exponent for a power of 10. E.g. for
+        x-limits of 1 and 50 in 'linear' scale and y-limits
+        of 10 and 1000 in 'log' scale, enter (1, 50, 1, 3).
+
+    Returns
+    -------
+    accum
+        The accumulated quantity in the hexbin where each coordinate lies.
+    indices
+        The index of the hexbin for each coordinate. 0 indicates it is not
+        within any of the bins.
+    """
+    if (n_x_orig := len(x)) != (n_y_orig := len(y)):
+        raise ValueError(f"len(x)={n_x_orig} != len(y) = {n_y_orig}")
+    isfinite = np.isfinite(x) & np.isfinite(y)
+    if C is not None:
+        if (n_C_orig := len(C)) != n_x_orig:
+            raise ValueError(f"len(C)={n_C_orig} != len(x) = {n_x_orig}")
+        isfinite &= np.isfinite(C)
+    has_nonfinite = np.any(~isfinite)
+    if has_nonfinite:
+        x = x[isfinite]
+        y = y[isfinite]
+        if C is not None:
+            C = C[isfinite]
+
+    # Set the size of the hexagon grid
+    if np.iterable(gridsize):
+        nx, ny = gridsize
+    else:
+        nx = gridsize
+        ny = int(nx / math.sqrt(3))
+    # Count the number of data in each hexagon
+    x = np.asarray(x, float)
+    y = np.asarray(y, float)
+
+    # Will be log()'d if necessary, and then rescaled.
+    tx = x
+    ty = y
+
+    if xscale == "log":
+        if np.any(x <= 0.0):
+            raise ValueError("x contains non-positive values, so cannot be log-scaled")
+        tx = np.log10(tx)
+    if yscale == "log":
+        if np.any(y <= 0.0):
+            raise ValueError("y contains non-positive values, so cannot be log-scaled")
+        ty = np.log10(ty)
+    if extent is not None:
+        xmin, xmax, ymin, ymax = extent
+        if xmin > xmax:
+            raise ValueError("In extent, xmax must be greater than xmin")
+        if ymin > ymax:
+            raise ValueError("In extent, ymax must be greater than ymin")
+    else:
+        xmin, xmax = (tx.min(), tx.max()) if len(x) else (0, 1)
+        ymin, ymax = (ty.min(), ty.max()) if len(y) else (0, 1)
+
+        # to avoid issues with singular data, expand the min/max pairs
+        xmin, xmax = mtransforms.nonsingular(xmin, xmax, expander=0.1)
+        ymin, ymax = mtransforms.nonsingular(ymin, ymax, expander=0.1)
+
+    nx1 = nx + 1
+    ny1 = ny + 1
+    nx2 = nx
+    ny2 = ny
+
+    # In the x-direction, the hexagons exactly cover the region from
+    # xmin to xmax. Need some padding to avoid roundoff errors.
+    padding = 1.0e-9 * (xmax - xmin)
+    xmin -= padding
+    xmax += padding
+    sx = (xmax - xmin) / nx
+    sy = (ymax - ymin) / ny
+    # Positions in hexagon index coordinates.
+    ix = (tx - xmin) / sx
+    iy = (ty - ymin) / sy
+    ix1 = np.round(ix).astype(int)
+    iy1 = np.round(iy).astype(int)
+    ix2 = np.floor(ix).astype(int)
+    iy2 = np.floor(iy).astype(int)
+    # flat indices, plus one so that out-of-range points go to position 0.
+    i1 = np.where((0 <= ix1) & (ix1 < nx1) & (0 <= iy1) & (iy1 < ny1), ix1 * ny1 + iy1 + 1, 0)
+    i2 = np.where((0 <= ix2) & (ix2 < nx2) & (0 <= iy2) & (iy2 < ny2), ix2 * ny2 + iy2 + 1, 0)
+
+    d1 = (ix - ix1) ** 2 + 3.0 * (iy - iy1) ** 2
+    d2 = (ix - ix2 - 0.5) ** 2 + 3.0 * (iy - iy2 - 0.5) ** 2
+    bdist = d1 < d2
+
+    indices = i1
+    indices[~bdist] = i2[~bdist] + nx1 * ny1 * (i2[~bdist] > 0)
+
+    if C is None:  # [1:] drops out-of-range points.
+        counts1 = np.bincount(i1[bdist], minlength=1 + nx1 * ny1)[1:]
+        counts2 = np.bincount(i2[~bdist], minlength=1 + nx2 * ny2)[1:]
+        accum = np.concatenate([counts1, counts2]).astype(float)
+    else:
+        # store the C values in a list per hexagon index
+        Cs_at_i1 = [[] for _ in range(1 + nx1 * ny1)]
+        Cs_at_i2 = [[] for _ in range(1 + nx2 * ny2)]
+        for i in range(len(x)):
+            if bdist[i]:
+                Cs_at_i1[i1[i]].append(C[i])
+            else:
+                Cs_at_i2[i2[i]].append(C[i])
+        accum = np.array(
+            [
+                reduce_C_function(acc) if len(acc) >= 1 else np.nan
+                for Cs_at_i in [Cs_at_i1, Cs_at_i2]
+                for acc in Cs_at_i[1:]
+            ],  # [1:] drops out-of-range points.
+            float,
+        )
+
+    if has_nonfinite:
+        indices_new = np.zeros(n_x_orig, dtype=indices.dtype)
+        indices_new[isfinite] = indices
+        indices = indices_new
+
+    return accum, indices
 
 
 class ScatterPlotStatsAction(KeyedDataAction):
@@ -191,6 +370,32 @@ class LogFormatterExponentSci(LogFormatterMathtext):
         return f"{sign_string}{coeff:1.1f}e{exponent}"
 
 
+class ScatterHexBinConfig(Config):
+    """Configuration for calls to matplotlib.axis.Axis.hexbin."""
+
+    bins = Field[str](
+        doc="Bin specification. log is the only supported value as of 3.11",
+        default=None,
+        optional=True,
+    )
+    gridsize = Field[int](
+        doc="Number of hexes on the x-axis",
+        default=75,
+        check=lambda x: x > 0,
+    )
+    gridsize_y = Field[int](
+        doc="Number of hexes on the y-axis. If None, will be determined by matplotlib.",
+        default=None,
+        check=lambda x: x > 0,
+        optional=True,
+    )
+    mincnt = Field[int](
+        doc="Minimum number of points per bin to plot a hex",
+        default=1,
+        optional=True,
+    )
+
+
 class ScatterPlotWithTwoHists(PlotAction):
     """Makes a scatter plot of the data with a marginal
     histogram for each axis.
@@ -215,6 +420,9 @@ class ScatterPlotWithTwoHists(PlotAction):
         doc="Plot a 2D histogram in dense areas of points on the scatter plot."
         "Doesn't look great if plotting multiple datasets on top of each other.",
         default=True,
+    )
+    plot2DHistConfig = ConfigField[ScatterHexBinConfig](
+        doc="Configuration for the density plot. Ignored if plot2DHist is False.",
     )
     plotTypes = ListField[str](
         doc="Selection of types of objects to plot. Can take any combination of"
@@ -441,7 +649,7 @@ class ScatterPlotWithTwoHists(PlotAction):
         gs = gridspec.GridSpec(4, 4)
 
         # add the various plot elements
-        ax, imhist = self._scatterPlot(data, fig, gs, **kwargs)
+        ax, histIms = self._scatterPlot(data, fig, gs, **kwargs)
         if ax is None:
             noDataFig = Figure()
             noDataFig.text(0.3, 0.5, "No data to plot after selectors applied")
@@ -449,8 +657,24 @@ class ScatterPlotWithTwoHists(PlotAction):
                 noDataFig = addPlotInfo(noDataFig, plotInfo)
             return noDataFig
 
-        self._makeTopHistogram(data, fig, gs, ax, **kwargs)
-        self._makeSideHistogram(data, fig, gs, ax, imhist, **kwargs)
+        histIm_side = histIms[0] if len(histIms) > 0 else None
+        histIm_top = histIms[1] if len(histIms) > 1 else None
+
+        has_multiple_types = len(self.plotTypes) > 1
+        kwargs_top = {"colorbar_label": self.plotTypes[1].capitalize()} if has_multiple_types else {}
+        kwargs_side = {"colorbar_label": self.plotTypes[0].capitalize()} if has_multiple_types else {}
+
+        self._makeTopHistogram(data, fig, gs, ax, histIm_top, **kwargs_top)
+        self._makeSideHistogram(
+            data,
+            fig,
+            gs,
+            ax,
+            histIm_side,
+            hlineColor=kwargs["hlineColor"],
+            hlineStyle=kwargs["hlineStyle"],
+            **kwargs_side,
+        )
         # Needs info from run quantum
         skymap = kwargs.get("skymap", None)
         if self.addSummaryPlot and skymap is not None and not self.publicationStyle:
@@ -466,7 +690,9 @@ class ScatterPlotWithTwoHists(PlotAction):
             bottom=0.13 if self.publicationStyle else 0.22,
             left=0.18 if self.publicationStyle else 0.21,
             right=0.92 if self.publicationStyle else None,
-            top=0.98 if self.publicationStyle else None,
+            # Need extra space for tick labels for the second colorbar above
+            # the x-axis marginal histogram
+            top=0.98 - 0.04 * (has_multiple_types and self.plot2DHist) if self.publicationStyle else None,
         )
         if not self.publicationStyle:
             fig = addPlotInfo(fig, plotInfo)
@@ -474,7 +700,7 @@ class ScatterPlotWithTwoHists(PlotAction):
 
     def _scatterPlot(
         self, data: KeyedData, fig: Figure, gs: gridspec.GridSpec, **kwargs
-    ) -> tuple[Axes, PolyCollection | None]:
+    ) -> tuple[Axes, list[PolyCollection]]:
         suf_x = self.suffix_x
         suf_y = self.suffix_y
         suf_stat = self.suffix_stat
@@ -488,7 +714,6 @@ class ScatterPlotWithTwoHists(PlotAction):
         linesForLegend = []
 
         toPlotList = []
-        histIm = None
         highStats: _StatsContainer
         lowStats: _StatsContainer
 
@@ -520,6 +745,7 @@ class ScatterPlotWithTwoHists(PlotAction):
 
                 toPlotList.append(
                     (
+                        name_datatype,
                         data[f"x{config_datatype.suffix_xy}{suf_x}"],
                         data[f"y{config_datatype.suffix_xy}{suf_y}"],
                         data[f"{name_datatype}HighSNMask{suf_stat}"],
@@ -535,6 +761,7 @@ class ScatterPlotWithTwoHists(PlotAction):
             else:
                 toPlotList.append(
                     (
+                        name_datatype,
                         data[f"x{config_datatype.suffix_xy}{suf_x}"],
                         data[f"y{config_datatype.suffix_xy}{suf_y}"],
                         [],
@@ -553,12 +780,16 @@ class ScatterPlotWithTwoHists(PlotAction):
         # If there is no data to plot make a
         # no data figure
         numData = 0
-        for xs, _, _, _, _, _, _, _, _, _ in toPlotList:
+        for _, xs, *_ in toPlotList:
             numData += np.count_nonzero(np.isfinite(xs))
         if numData == 0:
             return None, None
 
+        histIms = []
+        has_multiple_types = len(toPlotList) > 1
+
         for j, (
+            name_datatype,
             xs,
             ys,
             highSn,
@@ -596,7 +827,6 @@ class ScatterPlotWithTwoHists(PlotAction):
                 )
                 ax.plot(xs, ys - 1.0 * sigMads, color, alpha=0.8)
                 linesForLegend.append(sigMadLine)
-                histIm = None
                 continue
 
             if self.xLims:
@@ -694,12 +924,34 @@ class ScatterPlotWithTwoHists(PlotAction):
                     scatterLimitVerts[nBins + 1, :] = [xEdges[-1], scatterLimitVerts[nBins, 1]]
                     scatterLimitVerts[nBins + 2, :] = [xEdges[-1], scatterLimitVerts[nBins + 3, 1]]
 
-                if self.publicationStyle:
+                # Add effects if needed
+                stat_line_path_effects = None
+                if self.publicationStyle and not has_multiple_types:
                     linecolor = "k"
                 else:
                     linecolor = color
+                    if self.plot2DHist:
+                        # Even a darker line can be hard to see against some
+                        # hexbins so add a narrow dark core on top
+                        core_color = 0.5 * np.array(matplotlib.colors.to_rgb(color))
+                        stat_line_path_effects = [
+                            pathEffects.Normal(),
+                            pathEffects.Stroke(
+                                linewidth=rcParams.get("axis.linewidth", 0.8) / 2.0,
+                                foreground=core_color,
+                            ),
+                        ]
 
-                (medLine,) = ax.plot(xBinCens, meds, linecolor, label="Running Median")
+                medLine_label = (
+                    f"{name_datatype.capitalize()} Median" if has_multiple_types else ("Running Median")
+                )
+                (medLine,) = ax.plot(
+                    xBinCens,
+                    meds,
+                    c=linecolor,
+                    label=medLine_label,
+                    path_effects=stat_line_path_effects,
+                )
                 linesForLegend.append(medLine)
 
                 if not self.publicationStyle:
@@ -707,44 +959,41 @@ class ScatterPlotWithTwoHists(PlotAction):
                     (threeSigMadLine,) = ax.plot(
                         xBinCens,
                         meds + 3.0 * sigMads,
-                        linecolor,
+                        c=linecolor,
                         alpha=0.4,
                         label=r"3$\sigma_{MAD}$",
                     )
                     # This has always plotted in reverse
-                    ax.plot(xBinCens[::-1], (meds - 3.0 * sigMads)[::-1], linecolor, alpha=0.4)
+                    ax.plot(xBinCens[::-1], (meds - 3.0 * sigMads)[::-1], c=linecolor, alpha=0.4)
 
                 # Add lines for the median +/- 1 * sigma MAD
                 (sigMadLine,) = ax.plot(
                     xBinCens,
                     meds + 1.0 * sigMads,
-                    linecolor,
+                    c=linecolor,
                     alpha=0.8,
                     label=r"$\sigma_{MAD}$",
                     ls="dashed",
+                    path_effects=stat_line_path_effects,
                 )
                 linesForLegend.append(sigMadLine)
-                ax.plot(xBinCens, meds - 1.0 * sigMads, linecolor, alpha=0.8, ls="dashed")
+                ax.plot(
+                    xBinCens,
+                    meds - 1.0 * sigMads,
+                    c=linecolor,
+                    alpha=0.8,
+                    ls="dashed",
+                    path_effects=stat_line_path_effects,
+                )
 
                 if not self.publicationStyle:
                     # Add lines for the median +/- 2 * sigma MAD
                     (twoSigMadLine,) = ax.plot(
-                        xBinCens, meds + 2.0 * sigMads, linecolor, alpha=0.6, label=r"2$\sigma_{MAD}$"
+                        xBinCens, meds + 2.0 * sigMads, c=linecolor, alpha=0.6, label=r"2$\sigma_{MAD}$"
                     )
                     linesForLegend.append(twoSigMadLine)
                     linesForLegend.append(threeSigMadLine)
-                    ax.plot(xBinCens, meds - 2.0 * sigMads, linecolor, alpha=0.6)
-
-                # Check which points are outside 3 sigma MAD of the median
-                # and plot these as points.
-                if doScatter:
-                    scatterLimitPath = Path(scatterLimitVerts, codes)
-                    inside = scatterLimitPath.contains_points(np.array([xs, ys]).T)
-                    if self.yLims is not None:
-                        inside |= (ys < self.yLims[0]) | (ys > self.yLims[1])
-                    if self.xLims is not None:
-                        inside |= (xs < self.xLims[0]) | (xs > self.xLims[1])
-                    ax.plot(xs[~inside], ys[~inside], ".", ms=5, alpha=0.2, mfc=color, mec="none", zorder=-1)
+                    ax.plot(xBinCens, meds - 2.0 * sigMads, c=linecolor, alpha=0.6)
 
                 if not self.publicationStyle:
                     # Add some stats text
@@ -775,17 +1024,54 @@ class ScatterPlotWithTwoHists(PlotAction):
 
                 if self.plot2DHist:
                     extent = [xLims[0], xLims[1], self.yLims[0], self.yLims[1]] if self.yLims else None
+                    gridsize = (
+                        self.plot2DHistConfig.gridsize
+                        if self.plot2DHistConfig.gridsize_y is None
+                        else (self.plot2DHistConfig.gridsize, self.plot2DHistConfig.gridsize_y)
+                    )
+                    if (mincnt := self.plot2DHistConfig.mincnt) > 0:
+                        hex_counts, hex_indices = _get_hexbin_counts_indices(
+                            xs,
+                            ys,
+                            gridsize=gridsize,
+                            extent=extent,
+                        )
+                        to_scatter = hex_indices > 0
+                        to_scatter[to_scatter] = hex_counts[hex_indices[to_scatter] - 1] < mincnt
+                        ax.plot(
+                            xs[to_scatter],
+                            ys[to_scatter],
+                            ".",
+                            ms=5,
+                            alpha=0.2,
+                            mfc=color,
+                            mec="none",
+                            zorder=-1,
+                        )
+
                     histIm = ax.hexbin(
-                        xs[inside],
-                        ys[inside],
-                        gridsize=75,
+                        xs,
+                        ys,
+                        gridsize=gridsize,
                         extent=extent,
+                        bins=self.plot2DHistConfig.bins,
                         cmap=cmap,
-                        mincnt=1,
+                        mincnt=mincnt,
                         zorder=-3,
                         edgecolors=None,
                     )
+                    histIms.append(histIm)
                 else:
+                    # Check which points are outside 3 sigma MAD of the median
+                    # and plot these as points.
+                    if doScatter:
+                        scatterLimitPath = Path(scatterLimitVerts, codes)
+                        inside = scatterLimitPath.contains_points(np.array([xs, ys]).T)
+                        if self.yLims is not None:
+                            inside |= (ys < self.yLims[0]) | (ys > self.yLims[1])
+                        if self.xLims is not None:
+                            inside |= (xs < self.xLims[0]) | (xs > self.xLims[1])
+                    ax.plot(xs[~inside], ys[~inside], ".", ms=5, alpha=0.2, mfc=color, mec="none", zorder=-1)
                     ax.plot(xs[inside], ys[inside], ".", ms=3, alpha=0.2, mfc=color, mec=color, zorder=-1)
 
                 if not self.publicationStyle:
@@ -856,7 +1142,6 @@ class ScatterPlotWithTwoHists(PlotAction):
                 )
                 ax.plot(xs, meds - 1.0 * sigMads, color, alpha=0.8)
                 linesForLegend.append(sigMadLine)
-                histIm = None
 
         # Add a horizontal reference line at 0 to the scatter plot
         ax.axhline(0, color=kwargs["hlineColor"], ls=kwargs["hlineStyle"], alpha=0.7, zorder=-2)
@@ -926,10 +1211,16 @@ class ScatterPlotWithTwoHists(PlotAction):
             ax.set_xlabel(xlabel, labelpad=2, fontsize=10)
             ax.tick_params(labelsize=8)
 
-        return ax, histIm
+        return ax, histIms
 
     def _makeTopHistogram(
-        self, data: KeyedData, figure: Figure, gs: gridspec.GridSpec, ax: Axes, **kwargs
+        self,
+        data: KeyedData,
+        figure: Figure,
+        gs: gridspec.GridSpec,
+        ax: Axes,
+        histIm: PolyCollection | None,
+        colorbar_label: str = "Points",
     ) -> None:
         suf_x = self.suffix_x
         # Top histogram
@@ -977,6 +1268,25 @@ class ScatterPlotWithTwoHists(PlotAction):
 
         self._modifyHistogramTicks(topHist, do_x=False, max_labels=self.xHistMaxLabels)
 
+        if self.plot2DHist and histIm is not None:
+            divider = make_axes_locatable(topHist)
+            cax = divider.append_axes("top", size="30%", pad=0)
+            topHist.get_figure().colorbar(histIm, cax=cax, orientation="horizontal")
+            cax.tick_params(labeltop=True, labelbottom=False)
+            text = cax.text(
+                0.5,
+                # Don't ask why but 0.5 doesn't look centered
+                0.4,
+                f"{colorbar_label} Per Bin",
+                color="k",
+                rotation="horizontal",
+                transform=cax.transAxes,
+                ha="center",
+                va="center",
+                fontsize=10,
+            )
+            text.set_path_effects([pathEffects.Stroke(linewidth=3, foreground="w"), pathEffects.Normal()])
+
     def _makeSideHistogram(
         self,
         data: KeyedData,
@@ -984,7 +1294,9 @@ class ScatterPlotWithTwoHists(PlotAction):
         gs: gridspec.Gridspec,
         ax: Axes,
         histIm: PolyCollection | None,
-        **kwargs,
+        hlineColor: str,
+        hlineStyle: str,
+        colorbar_label: str = "Points",
     ) -> None:
         suf_y = self.suffix_y
         # Side histogram
@@ -1051,8 +1363,9 @@ class ScatterPlotWithTwoHists(PlotAction):
                     linestyle=":",
                 )
 
-        # Add a horizontal reference line at 0 to the side histogram
-        sideHist.axhline(0, color=kwargs["hlineColor"], ls=kwargs["hlineStyle"], alpha=0.7, zorder=-2)
+        # Continue any reference lines from the scatter plot
+        for y_value in self.hlineValues:
+            ax.axhline(y_value, color=hlineColor, ls=hlineStyle, alpha=0.7, zorder=-2)
 
         sideHist.axes.get_yaxis().set_visible(False)
         sideHist.set_xlabel("Count", fontsize=10 + 4 * self.publicationStyle)
@@ -1067,7 +1380,7 @@ class ScatterPlotWithTwoHists(PlotAction):
             text = cax.text(
                 0.5,
                 0.5,
-                "Points Per Bin",
+                f"{colorbar_label} Per Bin",
                 color="k",
                 rotation="vertical",
                 transform=cax.transAxes,

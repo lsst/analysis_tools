@@ -36,6 +36,7 @@ __all__ = (
     "numpy_invalid_value_sqrt",
     "numpy_invalid_value_subtract",
     "numpy_mean_empty",
+    "scipy_small_sample",
 )
 
 # This will be applied to all actions.
@@ -58,3 +59,7 @@ numpy_invalid_value_sin = r"invalid value encountered in sin"
 numpy_invalid_value_sqrt = r"invalid value encountered in sqrt"
 numpy_invalid_value_subtract = r"invalid value encountered in subtract"
 numpy_mean_empty = r"Mean of empty slice"
+scipy_small_sample = (
+    r"One or more sample arguments is too small; all returned values will be NaN."
+    r" See documentation for sample size requirements."
+)

@@ -63,6 +63,7 @@ from .warning_control import (
     numpy_invalid_value_sqrt,
     numpy_invalid_value_subtract,
     numpy_mean_empty,
+    scipy_small_sample,
 )
 
 
@@ -145,6 +146,7 @@ def nanSigmaMad(vector: Vector) -> Scalar:
     with warnings.catch_warnings():
         # This is needed to catch inf median in sigma_mad
         warnings.filterwarnings(filterwarnings_action, numpy_invalid_value_subtract)
+        warnings.filterwarnings(filterwarnings_action, scipy_small_sample)
         result = sps.median_abs_deviation(np.asarray(vector), axis=None, scale="normal", nan_policy="omit")
     return cast(Scalar, result)
 
@@ -206,7 +208,10 @@ def power(values: Scalar | Vector, power: float) -> Scalar | Vector:
 
 
 def sigmaMad(vector: Vector) -> Scalar:
-    return cast(Scalar, sps.median_abs_deviation(np.asarray(vector), scale="normal", nan_policy="propagate"))
+    with warnings.catch_warnings():
+        warnings.filterwarnings(filterwarnings_action, scipy_small_sample)
+        result = sps.median_abs_deviation(np.asarray(vector), scale="normal", nan_policy="propagate")
+    return cast(Scalar, result)
 
 
 def sin(values: Scalar | Vector) -> Scalar | Vector:

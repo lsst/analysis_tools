@@ -17,6 +17,10 @@ parameters:
   # Whether the images this pipeline reads from are legacy afw Exposures or
   # lsst.images types.
   image_type: legacy
+  # Give each metric bundle the time it is uploaded to Sasquatch, not the time
+  # its run started. Visit is not a Sasquatch tag, so with the run's time the
+  # metrics of different visits of one detector overwrite each other.
+  sasquatch_timestamp_version: current_timestamp
 
 tasks:
   analyzeAssociatedDiaSourceTable:

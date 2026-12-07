@@ -87,6 +87,10 @@ tasks:
         spatialConditionNum: ''
         spatialKernelSum: ''
         templateCoveragePercent: percent
+        nPsfSources: ct
+        scienceLimitingMagnitude: mag
+        templateLimitingMagnitude: mag
+        diffimLimitingMagnitude: mag
       atools.diffimMetadataMetric.subTaskNames:
         # Format is "metric name in metadata: subtask that produced it"
         spatialConditionNum: makeKernel
@@ -99,15 +103,38 @@ tasks:
       connections.inputName: buildTemplate_metadata
       connections.outputName: templateMetadata  # Will be appended with "_metrics"
       connections.storageClass: TaskMetadata
-      raiseNoWorkFoundOnIncompleteMetadata: true
+      # Metrics that buildTemplate does not always write are in their own
+      # tools, which produce no metrics when theirs are missing.
+      raiseNoWorkFoundOnEmptyMetadata: true
       inputDimensions: ["instrument", "visit", "detector"]
       atools.templateMetadataMetric: TaskMetadataMetricTool
       atools.templateMetadataMetric.taskName: buildTemplate
       atools.templateMetadataMetric.metrics:
         # Format is "metric name in the metadata": units
-        # Scaling the template variance is optional, so this task produces
-        # NoWorkFound when buildTemplate.doScaleVariance is False.
+        # 1 if the template is from a different instrument than the science
+        # image, 0 otherwise.
+        mixedInstruments: ''
+        # Exactly 1.0 when mixedInstruments is 0.
+        variancePlateScaleFactor: ''
+        templatePsfSigma: pixel
+      # Written only when the template variance correction is not 1.
+      atools.templateVarianceCorrectionMetric: TaskMetadataMetricTool
+      atools.templateVarianceCorrectionMetric.taskName: buildTemplate
+      atools.templateVarianceCorrectionMetric.metrics:
+        templateVarianceCorrectionFactor: ''
+      # Written only when buildTemplate.doScaleVariance is True.
+      atools.templateScaleVarianceMetric: TaskMetadataMetricTool
+      atools.templateScaleVarianceMetric.taskName: buildTemplate
+      atools.templateScaleVarianceMetric.metrics:
         scaleTemplateVarianceFactor: ''
+      # Written only when the template PSF discontinuity check runs.
+      atools.templatePsfDiscontinuityMetric: TaskMetadataMetricTool
+      atools.templatePsfDiscontinuityMetric.taskName: buildTemplate
+      atools.templatePsfDiscontinuityMetric.metrics:
+        nCheckedPeaks: ct
+        nRejectedPeaks: ct
+        nRejectedMaskedPixels: ct
+        WorstSurvivingSpatialModelFit: ''
       python: |
         from lsst.analysis.tools.atools import TaskMetadataMetricTool
   analyzeDiaSourceDetectionMetrics:
@@ -132,6 +159,10 @@ tasks:
         nMergedDiaSources: ct
         residualFootprintRatioMean: ''
         residualFootprintRatioStdev: ''
+        # NaN if no diaSource has a template epoch.
+        templateMjdMin: d
+        templateMjdMax: d
+        templateMjdMean: d
       python: |
         from lsst.analysis.tools.atools import TaskMetadataMetricTool
   analyzeLoadDiaCatalogsMetrics:

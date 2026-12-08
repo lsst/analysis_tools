@@ -28,6 +28,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 import astropy.units as apu
+import numpy as np
 from healsparse import HealSparseMap
 
 from lsst.pex.config import ListField
@@ -254,6 +255,15 @@ class BaseMetricAction(MetricAction):
         """
         return metadata_name.replace(" ", "_").replace("-", "_")
 
+    @staticmethod
+    def _boolToInt(value: Any) -> Any:
+        """Convert a boolean to 0 or 1, which can be serialized to JSON and
+        dispatched to Sasquatch; return any other value unchanged.
+        """
+        if isinstance(value, (bool, np.bool_)):
+            return int(value)
+        return value
+
     def __call__(self, data: KeyedData, **kwargs) -> MetricResultType:
         results = {}
         for key, unit in self.units.items():
@@ -268,11 +278,13 @@ class BaseMetricAction(MetricAction):
                 for k, v in value.items():
                     if not isinstance(v, Scalar):
                         raise ValueError(f"Data for subkey {k} of key {key} is not a Scalar type")
+                    v = self._boolToInt(v)
                     formattedSubKey = self._sanitizeMetadataName(f"{formattedKey}_{k}")
                     results[formattedSubKey] = Measurement(formattedSubKey, v * apu.Unit(unit), notes=notes)
             else:
                 if not isinstance(value, Scalar):
                     raise ValueError(f"Data for key {key} is not a Scalar type")
+                value = self._boolToInt(value)
                 formattedKey = self._sanitizeMetadataName(formattedKey)
                 results[formattedKey] = Measurement(formattedKey, value * apu.Unit(unit), notes=notes)
         return results

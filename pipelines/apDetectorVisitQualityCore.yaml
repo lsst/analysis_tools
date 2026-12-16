@@ -57,18 +57,6 @@ tasks:
       # atools.simpleSky: SimpleDiaPlot
       python: |
         from lsst.analysis.tools.atools import *
-  analyzeTrailedDiaSourceTable:
-    class: lsst.analysis.tools.tasks.TrailedDiaSrcDetectorVisitAnalysisTask
-    config:
-      connections.outputName: trailedDiaSrcCore
-      connections.coaddName: parameters.coaddName
-      connections.data: long_trailed_source_detector
-      # Counts up the number of dia sources in the trailed table.
-      atools.numDiaSourcesAll: NumDiaSourcesSelectionMetric
-      atools.numDiaSourcesAll.metricName: numTrailedDiaSrc
-      atools.numDiaSourcesAll.process.calculateActions.countingAction.vectorKey: id
-      python: |
-        from lsst.analysis.tools.atools import *
   analyzeImageDifferenceMetrics:
     class: lsst.analysis.tools.tasks.TaskMetadataAnalysisTask
     config:
@@ -338,7 +326,6 @@ subsets:
   promptQaMetrics:
     subset:
       - analyzeAssociatedDiaSourceTable
-      - analyzeTrailedDiaSourceTable
       - analyzeImageDifferenceMetrics
       - analyzeDiaSourceDetectionMetrics
       - analyzeDiaSourceAssociationMetrics

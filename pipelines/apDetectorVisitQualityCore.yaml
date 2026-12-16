@@ -180,8 +180,6 @@ tasks:
       atools.associationMetadataMetrics: TaskMetadataMetricTool
       atools.associationMetadataMetrics.taskName: loadDiaCatalogs
       atools.associationMetadataMetrics.metrics:
-        loadDiaObjectsDuration: s
-        loadDiaSourcesDuration: s
         loadDiaForcedSourcesDuration: s
       python: |
         from lsst.analysis.tools.atools import TaskMetadataMetricTool
@@ -199,6 +197,8 @@ tasks:
         numTotalSolarSystemObjects: ct
         numAssociatedSsObjects: ct
         writeToApdbDuration: s
+        loadDiaObjectsDuration: s
+        loadDiaSourcesDuration: s
       python: |
         from lsst.analysis.tools.atools import TaskMetadataMetricTool
   analyzeAssociateDiaSourceTiming:

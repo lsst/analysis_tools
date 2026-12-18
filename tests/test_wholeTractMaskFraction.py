@@ -37,7 +37,10 @@ from lsst.analysis.tools.tasks import WholeTractMaskFractionAnalysisTask
 from lsst.pex.exceptions import InvalidParameterError
 from lsst.pipe.base import InMemoryDatasetHandle
 
-_PLANE_BITS = {"NO_DATA": 1, "SAT": 2, "CR": 4}
+_PLANE_BITS = {"NO_DATA": 1, "SAT": 2, "CR": 4, "INTRP": 8}
+# Mask value of pixels that no input image covered: coadd assembly
+# interpolates over all NO_DATA pixels.
+_ONLY_NO_DATA = _PLANE_BITS["NO_DATA"] | _PLANE_BITS["INTRP"]
 
 
 class _MockMask:
@@ -151,6 +154,57 @@ class TestWholeTractMaskFractionTaskComputeKeyedData(TestCase):
         result = self._compute([InMemoryDatasetHandle(_MockExposure(arr))])
         self.assertNotIn("NO_DATA_valid_data_fraction", result)
 
+    def testOnlyNoDataFractionExcludesPixelsWithOtherPlanes(self):
+        # 8 pixels total: 4 NO_DATA + INTRP only, 2 NO_DATA + INTRP + SAT,
+        # 1 SAT only, 1 clear
+        arr = np.zeros((2, 4), dtype=np.int32)
+        arr[0, :] = _ONLY_NO_DATA
+        arr[1, :2] = _ONLY_NO_DATA | _PLANE_BITS["SAT"]
+        arr[1, 2] = _PLANE_BITS["SAT"]
+        result = self._compute([InMemoryDatasetHandle(_MockExposure(arr))])
+        self.assertAlmostEqual(result["only_NO_DATA_fraction"][0], 0.5)
+        self.assertAlmostEqual(result["NO_DATA_fraction"][0], 0.75)
+
+    def testOnlyNoDataFractionRequiresIntrp(self):
+        """A pixel with NO_DATA but not INTRP is not NO_DATA-only."""
+        # 8 pixels total: 4 NO_DATA + INTRP, 2 NO_DATA alone, 2 INTRP alone
+        arr = np.zeros((2, 4), dtype=np.int32)
+        arr[0, :] = _ONLY_NO_DATA
+        arr[1, :2] = _PLANE_BITS["NO_DATA"]
+        arr[1, 2:] = _PLANE_BITS["INTRP"]
+        result = self._compute([InMemoryDatasetHandle(_MockExposure(arr))])
+        self.assertAlmostEqual(result["only_NO_DATA_fraction"][0], 0.5)
+        self.assertAlmostEqual(result["NO_DATA_fraction"][0], 0.75)
+
+    def testOnlyNoDataFractionCountsUnrequestedPlanes(self):
+        """A pixel with NO_DATA and INTRP plus a plane that was not requested
+        is still not NO_DATA-only."""
+        arr = np.full((2, 4), _ONLY_NO_DATA, dtype=np.int32)
+        arr[0, :] |= _PLANE_BITS["CR"]
+        result = self._compute([InMemoryDatasetHandle(_MockExposure(arr))], planes={"SAT", "NO_DATA"})
+        self.assertAlmostEqual(result["only_NO_DATA_fraction"][0], 0.5)
+        self.assertAlmostEqual(result["NO_DATA_fraction"][0], 1.0)
+
+    def testOnlyNoDataFractionZeroWithoutNoData(self):
+        arr = np.full((4, 4), _PLANE_BITS["SAT"], dtype=np.int32)
+        result = self._compute([InMemoryDatasetHandle(_MockExposure(arr))])
+        self.assertEqual(result["only_NO_DATA_fraction"][0], 0.0)
+
+    def testOnlyNoDataFractionAllNoData(self):
+        arr = np.full((4, 4), _ONLY_NO_DATA, dtype=np.int32)
+        result = self._compute([InMemoryDatasetHandle(_MockExposure(arr))])
+        self.assertEqual(result["only_NO_DATA_fraction"][0], 1.0)
+
+    def testOnlyNoDataFractionAcrossMultiplePatches(self):
+        arr_a = np.zeros((2, 4), dtype=np.int32)
+        arr_a[0, :] = _ONLY_NO_DATA
+        arr_b = np.full((2, 4), _ONLY_NO_DATA | _PLANE_BITS["CR"], dtype=np.int32)
+        result = self._compute(
+            [InMemoryDatasetHandle(_MockExposure(arr_a)), InMemoryDatasetHandle(_MockExposure(arr_b))]
+        )
+        np.testing.assert_allclose(result["only_NO_DATA_fraction"], [0.5, 0.0])
+        np.testing.assert_allclose(result["NO_DATA_fraction"], [0.5, 1.0])
+
     def testFractionValidExcludesNoDataPixels(self):
         # 8 pixels total: 4 NO_DATA, 4 valid; of the 4 valid, 2 are SAT
         arr = np.zeros((2, 4), dtype=np.int32)
@@ -218,6 +272,38 @@ class TestWholeTractMaskFractionTaskComputeKeyedData(TestCase):
         result = self._compute([InMemoryDatasetHandle(_MockExposure(arr))])
         self.assertAlmostEqual(result["SAT_fraction"][0], 0.25)
         self.assertAlmostEqual(result["CR_fraction"][0], 0.25)
+
+
+class TestWholeTractMaskFractionMetricsConfig(TestCase):
+    """Test the metrics produced with the packaged config file."""
+
+    def setUp(self):
+        config = WholeTractMaskFractionAnalysisTask.ConfigClass()
+        config.connections.outputName = "wholeTractMaskFraction"
+        config.maskPlanes = ["SAT", "CR"]
+        config.load("resource://lsst.analysis.tools/resources/config/wholeTractMaskFractionMetrics.py")
+        config.freeze()
+        self.task = WholeTractMaskFractionAnalysisTask(config=config)
+
+    def testOnlyNoDataFractionMetrics(self):
+        # Patch a: 4/8 NO_DATA + INTRP only. Patch b: 2/8 NO_DATA + INTRP
+        # only, 2/8 NO_DATA + INTRP and CR.
+        arr_a = np.zeros((2, 4), dtype=np.int32)
+        arr_a[0, :] = _ONLY_NO_DATA
+        arr_b = np.zeros((2, 4), dtype=np.int32)
+        arr_b[0, :] = _ONLY_NO_DATA
+        arr_b[0, :2] |= _PLANE_BITS["CR"]
+        keyedData = self.task._computeMaskFractions(
+            [InMemoryDatasetHandle(_MockExposure(arr_a)), InMemoryDatasetHandle(_MockExposure(arr_b))],
+            {"SAT", "CR", "NO_DATA"},
+        )
+        results = self.task.run(data=keyedData, plotInfo={}, bands="r")
+        metrics = {m.metric_name.metric: m.quantity.value for m in results.metrics["full_tract"]}
+
+        self.assertAlmostEqual(metrics["min_only_NO_DATA_fraction"], 0.25)
+        self.assertAlmostEqual(metrics["max_only_NO_DATA_fraction"], 0.5)
+        self.assertAlmostEqual(metrics["mean_only_NO_DATA_fraction"], 0.375)
+        self.assertEqual(metrics["ct_only_NO_DATA_fraction"], 2)
 
 
 class MyMemoryTestCase(lsst.utils.tests.MemoryTestCase):

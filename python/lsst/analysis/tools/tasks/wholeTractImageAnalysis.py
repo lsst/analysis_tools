@@ -272,7 +272,9 @@ class WholeTractMaskFractionAnalysisTask(AnalysisPipelineTask):
         keyedData : `dict` [`str`, `numpy.ndarray`]
             Arrays of per-patch fractions, keyed by ``"{plane}_fraction"``
             and ``"{plane}_valid_data_fraction"``, plus
-            ``"valid_data_pixel_count"``.
+            ``"only_NO_DATA_fraction"`` (the fraction of pixels with
+            exactly ``NO_DATA`` and ``INTRP`` set and no other mask plane)
+            and ``"valid_data_pixel_count"``.
         """
         fractions: defaultdict[str, list[float]] = defaultdict(lambda: [float("nan")] * len(handles))
         valid_data_pixel_counts: list[int] = [float("nan")] * len(handles)
@@ -283,6 +285,7 @@ class WholeTractMaskFractionAnalysisTask(AnalysisPipelineTask):
             arr = mask.array
 
             no_data_bit = mask.getPlaneBitMask("NO_DATA")
+            only_no_data_value = no_data_bit | mask.getPlaneBitMask("INTRP")
             valid_data = (arr & no_data_bit) == 0
 
             total = arr.size
@@ -302,6 +305,11 @@ class WholeTractMaskFractionAnalysisTask(AnalysisPipelineTask):
                         else float("nan")
                     )
                     fractions[f"{plane}_valid_data_fraction"][i] = value
+                else:
+                    # compute the fraction where exactly NO_DATA and INTRP
+                    # are set
+                    value = float(np.sum(arr == only_no_data_value)) / total
+                    fractions["only_NO_DATA_fraction"][i] = value
 
         keyedData = {k: np.array(v) for k, v in fractions.items() if v}
         keyedData["valid_data_pixel_count"] = np.array(valid_data_pixel_counts)

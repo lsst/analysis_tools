@@ -40,3 +40,15 @@ for plane in config.maskPlanes:
                 f"{agg_name}_{plane}_valid_data_fraction",
                 action,
             )
+
+# Fractions of whole patches with exactly NO_DATA and INTRP set.
+# Identifies regions with no input images.
+# Always computed, regardless of config.maskPlanes.
+for agg_name, agg_cls in aggregations.items():
+    action = agg_cls()
+    action.vectorKey = "only_NO_DATA_fraction"
+    setattr(
+        config.atools.full_tract.process.calculateActions,
+        f"{agg_name}_only_NO_DATA_fraction",
+        action,
+    )

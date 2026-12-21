@@ -39,6 +39,9 @@ logging.basicConfig()
 _LOG = logging.getLogger(__name__)
 _LOG.setLevel(logging.INFO)
 
+# Dimensions that --spread-visits gives distinct timestamps.
+_SPREAD_DIMENSIONS = ("visit", "exposure")
+
 
 _BASE_URL = "https://usdf-rsp-dev.slac.stanford.edu/sasquatch-rest-proxy/"
 
@@ -79,6 +82,14 @@ def makeParser():
         help="ISO8601 formatted datetime in UTC for the Measurement creation "
         "date, e.g. 2021-06-30T22:28:25Z. If not provided, the run time or "
         "current time is used.",
+    )
+    parser.add_argument(
+        "--spread-visits",
+        action="store_true",
+        help="Give each visit of a metric its own timestamp, one second apart, "
+        "starting at the --date-created time or the run time. Without this "
+        "option, values that differ only by visit share a timestamp, and "
+        "Sasquatch keeps only the last one uploaded.",
     )
     parser.add_argument(
         "--extra",
@@ -155,6 +166,66 @@ def _bundle_metrics(
     return bundles
 
 
+def _run_time(run: str, default: datetime.datetime) -> datetime.datetime:
+    """Return the time in a run collection name.
+
+    Parameters
+    ----------
+    run : `str`
+        The run collection name, ending in a timestamp such as
+        ``20261209T113728Z``.
+    default : `datetime.datetime`
+        The time to return if ``run`` does not end in a timestamp.
+
+    Returns
+    -------
+    time : `datetime.datetime`
+        The time the run was created.
+    """
+    try:
+        return datetime.datetime.strptime(run.split("/")[-1], r"%Y%m%dT%H%M%S%z")
+    except ValueError:
+        return default
+
+
+def _visit_offsets(
+    keys: Iterable[tuple[str, str, DataCoordinate]],
+) -> Mapping[tuple[str, str, DataCoordinate], datetime.timedelta]:
+    """Give each visit of a metric its own timestamp offset.
+
+    Parameters
+    ----------
+    keys : `~collections.abc.Iterable` [`tuple`]
+        The (run, dataset type, data ID) keys of the bundles to upload, as
+        returned by `_bundle_metrics`.
+
+    Returns
+    -------
+    offsets : `~collections.abc.Mapping` [`tuple`, `datetime.timedelta`]
+        The offset for each key. Keys of the same run and dataset type whose
+        data IDs differ only by visit or exposure get offsets of 0, 1, 2, ...
+        seconds, in order of visit or exposure. All other keys get 0.
+
+    Notes
+    -----
+    Sasquatch tags do not include visit, so records that differ only by
+    visit overwrite each other unless their timestamps differ. Sorting by
+    visit gives each visit the same offset on every run.
+    """
+    groups = defaultdict(list)
+    for key in keys:
+        run, datasetType, dataId = key
+        series = tuple((k, v) for k, v in dataId.required.items() if k not in _SPREAD_DIMENSIONS)
+        groups[(run, datasetType, series)].append(key)
+
+    offsets = {}
+    for members in groups.values():
+        members.sort(key=lambda member: tuple(member[2].required.get(d, 0) for d in _SPREAD_DIMENSIONS))
+        for n, key in enumerate(members):
+            offsets[key] = datetime.timedelta(seconds=n)
+    return offsets
+
+
 def main():
     args = makeParser().parse_args()
     if args.test:
@@ -166,14 +237,22 @@ def main():
     _LOG.info("Found %d metric values in %s.", metricValues.count(), args.collections)
 
     bundles = _bundle_metrics(butler, metricValues)
+    if args.spread_visits:
+        offsets = _visit_offsets(bundles.keys())
+        # One fallback time, so offsets stay distinct for runs without one.
+        now = datetime.datetime.now(datetime.UTC)
     dispatcher = SasquatchDispatcher(url=args.base_url, token=args.token, namespace=args.namespace)
     _LOG.info("Uploading to %s @ %s...", args.namespace, args.base_url)
     for (run, datasetType, dataId), bundle in bundles.items():
+        timestamp = args.date_created
+        if args.spread_visits:
+            start = timestamp if timestamp is not None else _run_time(run, now)
+            timestamp = start + offsets[(run, datasetType, dataId)]
         dispatcher.dispatch(
             bundle,
             run=run,
             datasetType=datasetType,
-            timestamp=args.date_created,
+            timestamp=timestamp,
             datasetIdentifier=args.dataset,
             identifierFields=dataId,
             extraFields=args.extra,

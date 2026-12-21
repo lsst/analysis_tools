@@ -19,13 +19,14 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import datetime
 import tempfile
 import unittest
 
 import astropy.units as u
 
 import lsst.daf.butler.tests as butlerTests
-from lsst.analysis.tools.bin.verifyToSasquatch import _bundle_metrics
+from lsst.analysis.tools.bin.verifyToSasquatch import _bundle_metrics, _run_time, _visit_offsets
 from lsst.analysis.tools.interfaces import MetricMeasurementBundle
 from lsst.daf.butler import CollectionType, DataCoordinate
 from lsst.verify import Measurement
@@ -176,3 +177,40 @@ class VerifyToSasquatchTestSuite(unittest.TestCase):
         refs = self.butler.registry.queryDatasets("metricvalue_nopackage_notAMetric", collections=...)
         with self.assertRaises(ValueError):
             _bundle_metrics(self.butler, refs)
+
+    def test_run_time(self):
+        default = datetime.datetime(2000, 1, 1, tzinfo=datetime.UTC)
+        self.assertEqual(
+            _run_time("ap_verify-output/20261209T113728Z", default),
+            datetime.datetime(2026, 12, 9, 11, 37, 28, tzinfo=datetime.UTC),
+        )
+        self.assertEqual(_run_time("run1", default), default)
+
+    def test_visit_offsets(self):
+        def key(run, metric, **dataId):
+            dataId = self._standardize({"instrument": "notACam"} | dataId)
+            return (run, f"metricvalue_nopackage_{metric}", dataId)
+
+        keys = [
+            key("run1", "fancyMetric", visit=43, detector=2),
+            key("run1", "fancyMetric", visit=42, detector=2),
+            key("run1", "fancyMetric", visit=42, detector=1),
+            key("run1", "fancierMetric", visit=43, detector=2),
+            key("run2", "fancyMetric", visit=43, detector=2),
+            key("run1", "plainMetric"),
+        ]
+        offsets = _visit_offsets(keys)
+        second = datetime.timedelta(seconds=1)
+        self.assertEqual(
+            offsets,
+            {
+                # Visits of one detector, metric and run are spread apart.
+                key("run1", "fancyMetric", visit=42, detector=2): 0 * second,
+                key("run1", "fancyMetric", visit=43, detector=2): 1 * second,
+                # Other detectors, metrics and runs are separate series.
+                key("run1", "fancyMetric", visit=42, detector=1): 0 * second,
+                key("run1", "fancierMetric", visit=43, detector=2): 0 * second,
+                key("run2", "fancyMetric", visit=43, detector=2): 0 * second,
+                key("run1", "plainMetric"): 0 * second,
+            },
+        )

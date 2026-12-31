@@ -252,6 +252,7 @@ class CatalogMatchTask(pipeBase.PipelineTask):
             targetRas = np.asarray(targetCatalog[self.config.targetRaColumn])
             targetDecs = np.asarray(targetCatalog[self.config.targetDecColumn])
             targetMask = np.isfinite(targetRas) & np.isfinite(targetDecs)
+            targetCatalog = targetCatalog[targetMask]
 
             # Get rid of entries in the refCat with non-finite RA/Dec values.
             refRas = np.asarray(refCatalog[self.config.refRaColumn])

@@ -257,7 +257,7 @@ tasks:
       atools.interpolatedDipoleDensity.produce.plot.zAxisLabels:
         - Number/degree^2
         - rad
-        - pixels
+        - arcsec
       atools.interpolatedBasicMetrics: DiffimSpatialMetricsInterpolatePlot
       atools.interpolatedBasicMetrics.metricNames:
         - template_value

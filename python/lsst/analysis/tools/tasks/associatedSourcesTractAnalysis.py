@@ -31,6 +31,7 @@ import astropy.units as u
 import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.table import Table, hstack, vstack
+from smatch import Matcher
 
 import lsst.pex.config as pexConfig
 from lsst.daf.butler import DatasetProvenance
@@ -134,6 +135,15 @@ class AssociatedSourcesTractAnalysisConfig(
             "isolated_star_id": "isolated_star_id",
         },
         doc="Column names for position and motion parameters in the astrometric correction catalogs.",
+    )
+    astrometricCorrectionMatchRadius = pexConfig.Field(
+        dtype=float,
+        default=None,
+        optional=True,
+        doc="Radius (arcsec) in which to look for the closest star of the astrometric correction catalog. "
+        "This must be set if associatedSourceIds is not the catalog from which the corrections were made, "
+        "because the values of isolated_star_id are only unique in one catalog. If it is not set, stars and "
+        "corrections with the same isolated_star_id are matched.",
     )
     maxVisitCount = pexConfig.Field(
         dtype=int,
@@ -257,11 +267,51 @@ class AssociatedSourcesTractAnalysisTask(AnalysisPipelineTask):
             n += len(trimmedSourceCatalog)
 
         if (astrometricCorrectionCatalog is not None) and (len(fullCat) != 0):
+            if self.config.astrometricCorrectionMatchRadius is not None:
+                astrometricCorrectionCatalog = self.matchAstrometricCorrections(
+                    associatedSourceIds, astrometricCorrectionCatalog
+                )
             self.applyAstrometricCorrections(fullCat, astrometricCorrectionCatalog, visitTable)
 
         # Keep only finite ras and decs
         keep = np.isfinite(fullCat["coord_ra"]) & np.isfinite(fullCat["coord_dec"])
         return fullCat[keep]
+
+    def matchAstrometricCorrections(self, associatedSourceIds, astrometricCorrectionCatalog):
+        """Find the astrometric correction of each star by its position.
+
+        Parameters
+        ----------
+        associatedSourceIds : `astropy.table.Table`
+            Catalog of the stars, with their ids and positions.
+        astrometricCorrectionCatalog : `astropy.table.Table`
+            Proper motion and parallax catalog, whose ids belong to another
+            catalog of stars.
+
+        Returns
+        -------
+        matchedCorrections : `astropy.table.Table`
+            Rows of ``astrometricCorrectionCatalog`` that belong to one of the
+            stars, with the ids of ``associatedSourceIds``.
+        """
+        parameters = self.config.astrometricCorrectionParameters
+        if len(associatedSourceIds) == 0 or len(astrometricCorrectionCatalog) == 0:
+            return astrometricCorrectionCatalog[:0]
+        with Matcher(
+            np.asarray(astrometricCorrectionCatalog[parameters["ra"]]),
+            np.asarray(astrometricCorrectionCatalog[parameters["dec"]]),
+        ) as matcher:
+            _, correctionIndices, starIndices, _ = matcher.query_knn(
+                np.asarray(associatedSourceIds["ra"]),
+                np.asarray(associatedSourceIds["dec"]),
+                distance_upper_bound=self.config.astrometricCorrectionMatchRadius / 3600.0,
+                return_indices=True,
+            )
+        matchedCorrections = astrometricCorrectionCatalog[correctionIndices]
+        matchedCorrections[parameters["isolated_star_id"]] = np.asarray(
+            associatedSourceIds["isolated_star_id"]
+        )[starIndices]
+        return matchedCorrections
 
     def applyAstrometricCorrections(self, dataJoined, astrometricCorrectionCatalog, visitTable):
         """Use proper motion/parallax catalogs to shift positions to median
@@ -291,27 +341,37 @@ class AssociatedSourcesTractAnalysisTask(AnalysisPipelineTask):
         astrometricCorrectionCatalog["pmDec"] *= u.mas / u.yr
         astrometricCorrectionCatalog["parallax"] *= u.mas
 
-        # Join the dataJoined catalog with the astrometricCorrectionCatalog.
-        sourceIds = dataJoined["isolated_star_id"].copy()
-        sortOrder = np.argsort(sourceIds)
-        sub = np.clip(
-            np.searchsorted(sourceIds, astrometricCorrectionCatalog["isolated_star_id"], sorter=sortOrder),
-            0,
-            len(sourceIds) - 1,
+        # The motions of stars with too few detections are not known.
+        valid = np.all(
+            [
+                np.isfinite(np.ma.filled(astrometricCorrectionCatalog[key], np.nan))
+                for key in ("ra", "dec", "pmRA", "pmDec", "parallax")
+            ],
+            axis=0,
         )
-        correctionsCatalogInds = sourceIds[sortOrder[sub]] == astrometricCorrectionCatalog["isolated_star_id"]
-        sourceIdsInds = sortOrder[sub[correctionsCatalogInds]]
+        astrometricCorrectionCatalog = astrometricCorrectionCatalog[valid]
 
-        dataWithPM = hstack([dataJoined[sourceIdsInds], astrometricCorrectionCatalog[correctionsCatalogInds]])
+        # Find the row of the corrections for each source. Each star has many
+        # sources, so the search must go from the sources to the corrections.
+        sourceIds = np.asarray(dataJoined["isolated_star_id"])
+        correctionIds = np.asarray(astrometricCorrectionCatalog["isolated_star_id"])
+        if len(correctionIds) == 0:
+            return
+        sortOrder = np.argsort(correctionIds)
+        rows = np.searchsorted(correctionIds, sourceIds, sorter=sortOrder)
+        rows = sortOrder[np.clip(rows, 0, len(correctionIds) - 1)]
+        hasCorrection = correctionIds[rows] == sourceIds
+        if not np.any(hasCorrection):
+            return
+        corrections = astrometricCorrectionCatalog[rows[hasCorrection]]
 
-        mjds = visitTable.loc[dataWithPM["visit"]]["expMidptMJD"]
-        times = astropy.time.Time(mjds, format="mjd", scale="tai")
-        dataWithPM["MJD"] = times
+        mjds = visitTable.loc[dataJoined["visit"][hasCorrection]]["expMidptMJD"]
+        corrections["MJD"] = astropy.time.Time(mjds, format="mjd", scale="tai")
         medianMJD = astropy.time.Time(np.median(mjds), format="mjd", scale="tai")
 
-        raCorrection, decCorrection = calculate_apparent_motion(dataWithPM, medianMJD)
-        dataJoined["coord_ra"][sourceIdsInds] = dataWithPM["coord_ra"] - raCorrection.value
-        dataJoined["coord_dec"][sourceIdsInds] = dataWithPM["coord_dec"] - decCorrection.value
+        raCorrection, decCorrection = calculate_apparent_motion(corrections, medianMJD)
+        dataJoined["coord_ra"][hasCorrection] -= raCorrection.value
+        dataJoined["coord_dec"][hasCorrection] -= decCorrection.value
 
     def runQuantum(self, butlerQC, inputRefs, outputRefs):
         inputs = butlerQC.get(inputRefs)
@@ -337,7 +397,9 @@ class AssociatedSourcesTractAnalysisTask(AnalysisPipelineTask):
 
         # TODO: make key used for object index configurable
         inputs["associatedSources"] = self.loadData(inputs["associatedSources"], ["obj_index", "sourceId"])
-        inputs["associatedSourceIds"] = self.loadData(inputs["associatedSourceIds"], ["isolated_star_id"])
+        inputs["associatedSourceIds"] = self.loadData(
+            inputs["associatedSourceIds"], ["isolated_star_id", "ra", "dec"]
+        )
 
         if len(inputs["associatedSources"]) == 0:
             raise NoWorkFound(f"No associated sources in tract {dataId.tract.id}")

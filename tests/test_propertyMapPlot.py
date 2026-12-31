@@ -20,14 +20,18 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import os
 import unittest
+import unittest.mock
 
 import healsparse as hsp
+import hpgeom
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import skyproj
 
+import lsst.sphgeom as sphgeom
 import lsst.utils.tests
+from lsst.analysis.tools.actions.plot.propertyMapPlot import getZoomedExtent
 from lsst.analysis.tools.atools.healSparsePropertyMap import (
     PerTractPropertyMapTool,
     SurveyWidePropertyMapTool,
@@ -193,6 +197,48 @@ class PerTractPropertyMapAnalysisTaskTestCase(lsst.utils.tests.TestCase):
             # Validate the RGB fractions of the figure. The tolerance is set
             # empirically.
             self._validateRGBFractions(fig, expectedRGBFraction, rtol=5e-3)
+
+    def test_zoomedExtentAcrossZero(self):
+        """Test that the extent of a box across RA 0 is continuous."""
+        for zoomFactor, halfWidth in ((1.0, 1.0), (4.0, 0.25), (0.5, 2.0)):
+            box = sphgeom.Box.fromDegrees(359.5, -31.0, 1.5, -29.0)
+            extent = getZoomedExtent(box, zoomFactor)
+            np.testing.assert_allclose(
+                extent, [0.5 - halfWidth, 0.5 + halfWidth, -30 - halfWidth, -30 + halfWidth]
+            )
+
+    def test_tractAcrossZero(self):
+        """Test that the maps of a tract across RA 0 show this tract."""
+        skyMapConfig = DiscreteSkyMap.ConfigClass()
+        skyMapConfig.raList, skyMapConfig.decList, skyMapConfig.radiusList = [0.3], [30.0], [1.0]
+        tractInfo = DiscreteSkyMap(config=skyMapConfig).generateTract(0)
+
+        # Values that differ between the center and the rest of the tract.
+        name, atool = next(iter(zip(self.config.atools.fieldNames, self.config.atools)))
+        hspMap = hsp.HealSparseMap.make_empty(nside_coverage=32, nside_sparse=4096, dtype=np.float32)
+        pixels = hpgeom.query_circle(4096, 0.3, 30.0, 1.0)
+        lon, lat = hpgeom.pixel_to_angle(4096, pixels)
+        distance = np.hypot(((lon - 0.3 + 180) % 360 - 180) * np.cos(np.radians(30)), lat - 30.0)
+        hspMap[pixels] = np.where(distance < 0.1, 5.0, 1.0).astype(np.float32)
+        hspMap.metadata = {}
+        data = {name: unittest.mock.Mock(ref=self.data[name].ref, get=lambda: hspMap)}
+
+        plt.rcParams.update(plt.rcParamsDefault)
+        fig = atool(data=data, tractInfo=tractInfo, plotConfig=self.config, plotInfo=self.plotInfo)[
+            atool.process.buildActions.data.mapKey + "_PerTractPropertyMapPlot"
+        ]
+        skyAxes = [ax for ax in fig.axes if isinstance(ax, skyproj.skyaxes.SkyAxes)]
+        for ax, zoomFactor in zip(skyAxes, [1.0, *self.config.zoomFactors], strict=True):
+            lon0, lon1, lat0, lat1 = ax.get_extent()
+            self.assertLess(abs(lon1 - lon0), 6.0 / zoomFactor)
+            self.assertLess(abs((lon0 + lon1) / 2 - 0.3), 0.1)
+            self.assertLess(abs(lat1 - lat0), 6.0 / zoomFactor)
+        # The histograms of the zoomed regions have pixels.
+        steps = [p for p in fig.axes[0].patches if isinstance(p, matplotlib.patches.Polygon)]
+        self.assertEqual(len(steps), 2)
+        for step in steps:
+            self.assertGreater(np.max(step.get_xy()[:, 1]), 0.0)
+        plt.close(fig)
 
     @staticmethod
     def _isHistogramAxes(ax, binsCount, legendLabels, errors):

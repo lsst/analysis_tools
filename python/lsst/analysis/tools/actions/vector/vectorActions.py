@@ -33,6 +33,7 @@ __all__ = (
     "ExtinctionCorrectedMagDiff",
     "PerGroupStatistic",
     "ResidualWithPerGroupStatistic",
+    "PerGroupRAOffset",
     "RAcosDec",
     "AngularSeparation",
     "IsMatchedObjectSameClass",
@@ -323,7 +324,14 @@ class ExtinctionCorrectedMagDiff(VectorAction):
 
 class RAcosDec(VectorAction):
     """Construct a vector of RA*cos(Dec) in order to have commensurate values
-    between RA and Dec."""
+    between RA and Dec.
+
+    Notes
+    -----
+    The difference of two such values is an offset in RA only if both use the
+    same Dec. Otherwise it contains the difference in Dec, multiplied by
+    RA*sin(Dec) with RA in radians.
+    """
 
     raKey = Field[str](doc="RA coordinate", default="coord_ra")
     decKey = Field[str](doc="Dec coordinate", default="coord_dec")
@@ -335,6 +343,29 @@ class RAcosDec(VectorAction):
         ra = np.array(data[self.raKey])
         dec = np.array(data[self.decKey])
         return ra * np.cos((dec * u.degree).to(u.radian).value)
+
+
+class PerGroupRAOffset(VectorAction):
+    """Construct a vector of the offsets in RA on the sky from the first member
+    of each group, in the unit of the input.
+
+    The values can be compared within a group only. Unlike differences of
+    RA*cos(Dec), they do not contain an error in Dec, which that product
+    multiplies by RA*sin(Dec), and a group can span RA 0.
+    """
+
+    raKey = Field[str](doc="RA coordinate in degrees", default="coord_ra")
+    decKey = Field[str](doc="Dec coordinate in degrees", default="coord_dec")
+    groupKey = Field[str](doc="Column key to use for forming groups", default="isolated_star_id")
+
+    def getInputSchema(self) -> KeyedDataSchema:
+        return ((self.decKey, Vector), (self.raKey, Vector), (self.groupKey, Vector))
+
+    def __call__(self, data: KeyedData, **kwargs) -> Vector:
+        ra = pd.Series(np.array(data[self.raKey]))
+        first = ra.groupby(np.array(data[self.groupKey])).transform("first")
+        offset = (np.array(ra - first) + 180.0) % 360.0 - 180.0
+        return offset * np.cos(np.radians(np.array(data[self.decKey])))
 
 
 class AngularSeparation(VectorAction):

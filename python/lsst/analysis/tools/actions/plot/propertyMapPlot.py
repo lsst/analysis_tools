@@ -70,6 +70,7 @@ def getZoomedExtent(box, n):
     -------
     `tuple` [`float`]
         New extent as (new_lon_min, new_lon_max, new_lat_min, new_lat_max).
+        The minimum longitude is negative if the box crosses longitude 0.
     """
     lon = box.getLon()
     lat = box.getLat()
@@ -82,8 +83,11 @@ def getZoomedExtent(box, n):
         lon.dilateBy(sphgeom.NormalizedAngle(factor * box.getWidth()))
         lat.dilateBy(sphgeom.NormalizedAngle(factor * box.getHeight()))
 
+    lon_min = lon.getA().asDegrees()
+    if lon.wraps():
+        lon_min -= 360.0
     extent = (
-        lon.getA().asDegrees(),
+        lon_min,
         lon.getB().asDegrees(),
         lat.getA().asDegrees(),
         lat.getB().asDegrees(),
@@ -567,7 +571,7 @@ class PerTractPropertyMapPlot(PlotAction):
                             )
                         )
                         if label_id:
-                            lon_label = clipped.getCenter().getLon().asDegrees()
+                            lon_label = lon_min + (clipped.getCenter().getLon().asDegrees() - lon_min) % 360.0
                             lat_label = clipped.getCenter().getLat().asDegrees()
                             if (lon_min < lon_label < lon_max) and (lat_min < lat_label < lat_max):
                                 sp.ax.text(
@@ -652,7 +656,10 @@ class PerTractPropertyMapPlot(PlotAction):
                     pos = mapData.valid_pixels_pos()
                     # Reversed axes consideration.
                     xmin, xmax = sorted([x0, x1])
-                    idx = (pos[0] > xmin) & (pos[0] < xmax) & (pos[1] > y0) & (pos[1] < y1)
+                    # Longitudes are compared as offsets, because the region
+                    # may cross longitude 0.
+                    offset = (pos[0] - xmin) % 360.0
+                    idx = (offset > 0) & (offset < xmax - xmin) & (pos[1] > y0) & (pos[1] < y1)
                     zoomIdx.append(idx[goodValues])
 
             # Calculate weights for each bin to ensure that the peak of the

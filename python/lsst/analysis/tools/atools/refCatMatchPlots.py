@@ -301,7 +301,7 @@ class TargetRefCatDeltaRAScatterPlot(TargetRefCatDeltaScatterAstrom):
     def setDefaults(self):
         super().setDefaults()
         self.process.buildActions.yStars.buildAction.actionA = RAcosDec(
-            raKey="coord_ra_target", decKey="coord_dec_target"
+            raKey="coord_ra_target", decKey="dec_ref"
         )
         self.process.buildActions.yStars.buildAction.actionB = RAcosDec(raKey="ra_ref", decKey="dec_ref")
 
@@ -336,7 +336,7 @@ class TargetRefCatDeltaRAScatterVisitPlot(TargetRefCatDeltaScatterAstromVisit):
     def setDefaults(self):
         super().setDefaults()
         self.process.buildActions.yStars.buildAction.actionA = RAcosDec(
-            raKey="coord_ra_target", decKey="coord_dec_target"
+            raKey="coord_ra_target", decKey="dec_ref"
         )
         self.process.buildActions.yStars.buildAction.actionB = RAcosDec(raKey="ra_ref", decKey="dec_ref")
 
@@ -545,7 +545,7 @@ class TargetRefCatDeltaRASkyPlot(TargetRefCatDeltaSkyPlotAstrom):
     def setDefaults(self):
         super().setDefaults()
         self.process.buildActions.zStars.buildAction.actionA = RAcosDec(
-            raKey="coord_ra_target", decKey="coord_dec_target"
+            raKey="coord_ra_target", decKey="dec_ref"
         )
         self.process.buildActions.zStars.buildAction.actionB = RAcosDec(raKey="ra_ref", decKey="dec_ref")
 
@@ -562,7 +562,7 @@ class TargetRefCatDeltaRASkyVisitPlot(TargetRefCatDeltaSkyPlotAstromVisit):
     def setDefaults(self):
         super().setDefaults()
         self.process.buildActions.zStars.buildAction.actionA = RAcosDec(
-            raKey="coord_ra_target", decKey="coord_dec_target"
+            raKey="coord_ra_target", decKey="dec_ref"
         )
         self.process.buildActions.zStars.buildAction.actionB = RAcosDec(raKey="ra_ref", decKey="dec_ref")
         self.produce.plotName = "astromDiffSky_RA"
@@ -734,14 +734,14 @@ class TargetRefCatDeltaColorMetrics(AnalysisTool):
             buildAction=SubtractVector, inUnit="degree", outUnit="milliarcsecond"
         )
         self.process.buildActions.astromDiffRA.buildAction.actionA = RAcosDec(
-            raKey="coord_ra", decKey="coord_dec"
+            raKey="coord_ra", decKey="r_dec"
         )
         self.process.buildActions.astromDiffRA.buildAction.actionB = RAcosDec(raKey="r_ra", decKey="r_dec")
         # Calculate difference in Dec
         self.process.buildActions.astromDiffDec = ConvertUnits(
             buildAction=SubtractVector, inUnit="degree", outUnit="milliarcsecond"
         )
-        self.process.buildActions.astromDiffDec.buildAction.actionA = LoadVector(vectorKey="dec")
+        self.process.buildActions.astromDiffDec.buildAction.actionA = LoadVector(vectorKey="coord_dec")
         self.process.buildActions.astromDiffDec.buildAction.actionB = LoadVector(vectorKey="r_dec")
 
         # Calculate total difference (using astropy)

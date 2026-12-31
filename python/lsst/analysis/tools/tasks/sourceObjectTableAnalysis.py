@@ -495,6 +495,68 @@ class SourceObjectTableAnalysisTask(AnalysisPipelineTask):
         allCat = pd.concat([matchRef.reset_index(), matchIS.reset_index()], axis=1)
         return allCat
 
+    def loadReferenceObjects(self, refCatRefs, refCatEpochRefs):
+        """Read the good primary objects of all patches.
+
+        Parameters
+        ----------
+        refCatRefs : `list` [`DeferredDatasetHandle`]
+            Handles for the object table of each patch.
+        refCatEpochRefs : `list` [`DeferredDatasetHandle`] or `None`
+            Handles for the table with the epochs of the objects of each
+            patch. If `None`, the result does not have epochs.
+
+        Returns
+        -------
+        refCat : `pd.DataFrame`
+            Catalog of objects.
+
+        Raises
+        ------
+        lsst.pipe.base.NoWorkFound
+            Raised if no patch can be used.
+        """
+        if refCatEpochRefs is not None:
+            # Patch numbers are only unique within a tract.
+            refCatEpochs = {
+                (epochTable.dataId["tract"], epochTable.dataId["patch"]): epochTable
+                for epochTable in refCatEpochRefs
+            }
+
+        allRefCats = []
+        refCatSelectors = [
+            f"{refCatBand}_{selector}"
+            for refCatBand in self.config.refCat_bands
+            for selector in self.config.refCat_selectors
+        ]
+
+        for refCatRef in refCatRefs:
+            tract, patch = refCatRef.dataId["tract"], refCatRef.dataId["patch"]
+            if refCatEpochRefs is not None and (tract, patch) not in refCatEpochs:
+                self.log.warning(
+                    "No object epochs for tract %d, patch %d; its objects are not used.", tract, patch
+                )
+                continue
+            refCat = refCatRef.get(
+                parameters={
+                    "columns": ["detect_isPrimary", self.config.ra_column, self.config.dec_column, "objectId"]
+                    + refCatSelectors
+                }
+            )
+            if refCatEpochRefs is not None:
+                refCat = pd.merge(refCat, refCatEpochs[tract, patch].get().to_pandas(), on="objectId")
+            goodInds = (
+                refCat["detect_isPrimary"]
+                & np.isfinite(refCat[self.config.ra_column])
+                & np.isfinite(refCat[self.config.dec_column])
+            )
+            goodInds &= ~refCat[refCatSelectors].any(axis=1)
+            allRefCats.append(refCat[goodInds])
+
+        if not allRefCats:
+            raise pipeBase.NoWorkFound("No patch has both objects and object epochs.")
+        return pd.concat(allRefCats)
+
     def runQuantum(self, butlerQC, inputRefs, outputRefs):
         inputs = butlerQC.get(inputRefs)
 
@@ -511,37 +573,10 @@ class SourceObjectTableAnalysisTask(AnalysisPipelineTask):
         data.add_index("sourceId")
         inputs["data"] = data
 
-        if self.config.applyAstrometricCorrections:
-            refCatEpochs = {
-                epochTable.dataId["patch"]: epochTable.get() for epochTable in inputs["refCatEpochs"]
-            }
-        # Get objects:
-        allRefCats = []
-        refCatSelectors = [
-            f"{refCatBand}_{selector}"
-            for refCatBand in self.config.refCat_bands
-            for selector in self.config.refCat_selectors
-        ]
-
-        for refCatRef in inputs["refCat"]:
-            refCat = refCatRef.get(
-                parameters={
-                    "columns": ["detect_isPrimary", self.config.ra_column, self.config.dec_column, "objectId"]
-                    + refCatSelectors
-                }
-            )
-            refCat.set_index("objectId")
-            if self.config.applyAstrometricCorrections:
-                refCat = pd.merge(refCat, refCatEpochs[refCatRef.dataId["patch"]].to_pandas(), on="objectId")
-            goodInds = (
-                refCat["detect_isPrimary"]
-                & np.isfinite(refCat[self.config.ra_column])
-                & np.isfinite(refCat[self.config.dec_column])
-            )
-            goodInds &= ~refCat[refCatSelectors].any(axis=1)
-            allRefCats.append(refCat[goodInds])
-
-        refCat = pd.concat(allRefCats)
+        refCat = self.loadReferenceObjects(
+            inputs["refCat"],
+            inputs["refCatEpochs"] if self.config.applyAstrometricCorrections else None,
+        )
         inputs["refCat"] = refCat
         if len(refCat) == 0:
             raise pipeBase.NoWorkFound(f"No reference catalog objects found to associate with visit {visit}")

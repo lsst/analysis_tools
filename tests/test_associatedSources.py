@@ -145,6 +145,21 @@ class AssociatedSourcesTestCase(lsst.utils.tests.TestCase):
         stars = np.array([3, 0, 4, 1])
         self.assertAtRest(self._run(self._makeMotions(self.starIds[stars], stars)), moving=[2])
 
+    def testMotionsOfAnotherAssociation(self):
+        """Test motions with the ids of another association, which numbers
+        the same stars in another way.
+        """
+        stars = np.array([1, 2, 3, 4])
+        motions = self._makeMotions(self.starIds[:4], stars)
+        self.assertAtRest(self._run(motions, astrometricCorrectionMatchRadius=0.2), moving=[0])
+
+    def testNoMotionInMatchRadius(self):
+        """Test a catalog of motions that has none of the stars."""
+        motions = self._makeMotions(self.starIds, np.arange(self.nStar))
+        motions["dec"] += 1.0
+        table = self._run(motions, astrometricCorrectionMatchRadius=0.2)
+        self.assertAtRest(table, moving=range(self.nStar))
+
 
 class MemoryTester(lsst.utils.tests.MemoryTestCase):
     pass

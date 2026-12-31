@@ -42,8 +42,8 @@ from ..actions.vector import (
     ConvertUnits,
     DownselectVector,
     LoadVector,
+    PerGroupRAOffset,
     PerGroupStatistic,
-    RAcosDec,
     RangeSelector,
     ResidualWithPerGroupStatistic,
     SnSelector,
@@ -109,7 +109,7 @@ class StellarAstrometricResidualsRASkyPlot(StellarAstrometricResidualsBase):
         super().setDefaults()
 
         # Compute per-group quantities
-        self.process.buildActions.residual.buildAction.buildAction = RAcosDec()
+        self.process.buildActions.residual.buildAction.buildAction = PerGroupRAOffset()
         self.process.buildActions.x = LoadVector(vectorKey="coord_ra")
         self.process.buildActions.y = LoadVector(vectorKey="coord_dec")
 
@@ -119,7 +119,7 @@ class StellarAstrometricResidualsRASkyPlot(StellarAstrometricResidualsBase):
         self.produce.plotName = "ra_residuals"
         self.produce.xAxisLabel = "R.A. (deg)"
         self.produce.yAxisLabel = "Dec. (deg)"
-        self.produce.zAxisLabel = "RAcos(Dec) - RAcos(Dec)$_{mean}$"
+        self.produce.zAxisLabel = "(RA - RA$_{mean}$)cos(Dec)"
 
 
 class StellarAstrometricResidualsDecSkyPlot(StellarAstrometricResidualsBase):
@@ -153,10 +153,10 @@ class StellarAstrometricResidualsRAFocalPlanePlot(StellarAstrometricResidualsBas
         super().setDefaults()
 
         # Compute per-group quantities
-        self.process.buildActions.residual.buildAction.buildAction = RAcosDec()
+        self.process.buildActions.residual.buildAction.buildAction = PerGroupRAOffset()
 
         self.produce = FocalPlanePlot()
-        self.produce.zAxisLabel = "RAcos(Dec) - RAcos(Dec)$_{mean}$ (mas)"
+        self.produce.zAxisLabel = "(RA - RA$_{mean}$)cos(Dec) (mas)"
 
 
 class StellarAstrometricResidualStdDevRAFocalPlanePlot(StellarAstrometricResidualsBase):
@@ -168,11 +168,11 @@ class StellarAstrometricResidualStdDevRAFocalPlanePlot(StellarAstrometricResidua
         super().setDefaults()
 
         # Compute per-group quantities
-        self.process.buildActions.residual.buildAction.buildAction = RAcosDec()
+        self.process.buildActions.residual.buildAction.buildAction = PerGroupRAOffset()
 
         self.produce = FocalPlanePlot()
         self.produce.statistic = "std"
-        self.produce.zAxisLabel = "Std(RAcos(Dec) - RAcos(Dec)$_{mean}$) (mas)"
+        self.produce.zAxisLabel = "Std((RA - RA$_{mean}$)cos(Dec)) (mas)"
 
 
 class StellarAstrometricResidualsDecFocalPlanePlot(StellarAstrometricResidualsBase):
@@ -331,7 +331,7 @@ class AstrometricRepeatability(AnalysisTool):
         self.process.buildActions.perGroupMag.buildAction.vectorKey = self.fluxType
 
         if self.coordinate == "RA":
-            self.process.buildActions.perGroupStd.buildAction.buildAction = RAcosDec()
+            self.process.buildActions.perGroupStd.buildAction.buildAction = PerGroupRAOffset()
 
         self.produce.metric.newNames = {
             "astromRepeatStdev": f"{{band}}_dmL{self.level}AstroErr_{self.coordinate}"

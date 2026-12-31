@@ -138,6 +138,18 @@ class TargetRefCatDeltaColorMetricsTestCase(lsst.utils.tests.TestCase):
         metrics = self._run(3.0 * self.scatter[0], 5.0 * self.scatter[1])
         self.assertFloatsAlmostEqual(metrics["AB1_Dec"], np.std(5.0 * self.scatter[1]), rtol=0.01)
 
+    def testErrorInDecOnly(self):
+        """Test that an error in Dec does not appear in RA."""
+        metrics = self._run(np.zeros(len(self.ra)), 5.0 * self.scatter[1])
+        self.assertLess(metrics["AB1_RA"], 0.01)
+
+    def testTotal(self):
+        metrics = self._run(3.0 * self.scatter[0], 5.0 * self.scatter[1])
+        self.assertFloatsAlmostEqual(metrics["AB1_RA"], np.std(3.0 * self.scatter[0]), rtol=0.01)
+        self.assertFloatsAlmostEqual(
+            metrics["AB1_tot"], np.hypot(metrics["AB1_RA"], metrics["AB1_Dec"]), rtol=0.01
+        )
+
 
 class MemoryTester(lsst.utils.tests.MemoryTestCase):
     pass

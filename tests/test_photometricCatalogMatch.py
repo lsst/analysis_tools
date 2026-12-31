@@ -21,14 +21,111 @@
 
 
 import unittest
+import unittest.mock
 
 import numpy as np
 from astropy.table import Table
 
+import lsst.afw.image as afwImage
+import lsst.afw.table as afwTable
+import lsst.daf.base as dafBase
 import lsst.utils.tests
 from lsst.analysis.tools.tasks.photometricCatalogMatch import (
     PhotometricCatalogMatchTask,
+    PhotometricCatalogMatchVisitTask,
 )
+from lsst.pipe.base import InMemoryDatasetHandle, InputQuantizedConnection, NoWorkFound
+
+
+class MatchVisitTestCase(lsst.utils.tests.TestCase):
+    """Test the match of a visit in which a detector has no WCS."""
+
+    def setUp(self):
+        self.nDetector, self.nStar = 4, 10
+        rng = np.random.default_rng(3)
+        self.detector = np.repeat(np.arange(self.nDetector), self.nStar)
+        n = len(self.detector)
+        # The detectors are 0.2 degrees wide and in a row.
+        self.ra = 30.0 + 0.2 * self.detector + rng.uniform(0.01, 0.19, n)
+        self.dec = rng.uniform(0.01, 0.19, n)
+
+    def _makeSummary(self, badDetectors):
+        schema = afwTable.ExposureTable.makeMinimalSchema()
+        schema.addField("raCorners", type="ArrayD", size=4)
+        schema.addField("decCorners", type="ArrayD", size=4)
+        catalog = afwTable.ExposureCatalog(schema)
+        visitInfo = afwImage.VisitInfo(date=dafBase.DateTime("2025-07-01T00:00:00", dafBase.DateTime.TAI))
+        for i in range(self.nDetector):
+            record = catalog.addNew()
+            record.setId(i)
+            record.setVisitInfo(visitInfo)
+            bad = i in badDetectors
+            ra0 = 30.0 + 0.2 * i
+            record["raCorners"] = np.full(4, np.nan) if bad else ra0 + np.array([0.0, 0.2, 0.2, 0.0])
+            record["decCorners"] = np.full(4, np.nan) if bad else np.array([0.0, 0.0, 0.2, 0.2])
+        return catalog
+
+    def _runQuantum(self, badDetectors):
+        """Match the visit, whose sources have an ID that is the same as in
+        the reference catalog.
+        """
+        config = PhotometricCatalogMatchVisitTask.ConfigClass()
+        config.referenceCatalogLoader.refObjLoader.filterMap = {"r_57": "monster_ComCam_r"}
+        config.referenceCatalogLoader.doApplyColorTerms = False
+        task = PhotometricCatalogMatchVisitTask(config=config)
+
+        n = len(self.detector)
+        bad = np.isin(self.detector, badDetectors)
+        columns = {"sourceId": np.arange(n), "detector": self.detector}
+        columns["coord_ra"] = np.where(bad, np.nan, self.ra)
+        columns["coord_dec"] = np.where(bad, np.nan, self.dec)
+        for name in ("x", "y", "ap09Flux", "ap09FluxErr", "psfFlux", "psfFluxErr", "extendedness"):
+            columns[name] = np.ones(n)
+        for selector in (*config.selectorActions, *config.extraColumnSelectors):
+            for name, _ in selector.getFormattedInputSchema():
+                columns.setdefault(name, np.zeros(n, dtype=bool))
+
+        inputs = {
+            "catalog": InMemoryDatasetHandle(
+                Table(columns), storageClass="ArrowAstropy", physical_filter="r_57", visit=1
+            ),
+            "refCat": [unittest.mock.Mock()],
+            "visitSummaryTable": self._makeSummary(badDetectors),
+        }
+        inputRefs = InputQuantizedConnection()
+        inputRefs.refCat = []
+        butlerQC = unittest.mock.Mock()
+        butlerQC.get.return_value = inputs
+        with unittest.mock.patch(
+            "lsst.analysis.tools.tasks.photometricCatalogMatch.LoadReferenceCatalogTask"
+        ) as loader:
+            loader.return_value.getSkyCircleCatalog.return_value = {
+                "ra": self.ra,
+                "dec": self.dec,
+                "refId": np.arange(n),
+                "refMag": np.full((n, 1), 20.0),
+                "refMagErr": np.full((n, 1), 0.01),
+            }
+            task.runQuantum(butlerQC, inputRefs, None)
+        outputs, _ = butlerQC.put.call_args.args
+        return outputs.matchedCatalog
+
+    def testAllGood(self):
+        matched = self._runQuantum([])
+        self.assertEqual(len(matched), len(self.detector))
+        np.testing.assert_array_equal(matched["sourceId_target"], matched["refId_ref"])
+
+    def testBadDetectors(self):
+        for bad in ([0], [1, 3]):
+            with self.subTest(bad=bad):
+                matched = self._runQuantum(bad)
+                self.assertEqual(len(matched), (self.nDetector - len(bad)) * self.nStar)
+                np.testing.assert_array_equal(matched["sourceId_target"], matched["refId_ref"])
+                self.assertFalse(np.isin(matched["detector_target"], bad).any())
+
+    def testOnlyBadDetectors(self):
+        with self.assertRaises(NoWorkFound):
+            self._runQuantum(range(self.nDetector))
 
 
 class MatchTestCase(lsst.utils.tests.TestCase):

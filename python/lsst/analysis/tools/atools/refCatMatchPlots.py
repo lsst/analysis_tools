@@ -741,7 +741,7 @@ class TargetRefCatDeltaColorMetrics(AnalysisTool):
         self.process.buildActions.astromDiffDec = ConvertUnits(
             buildAction=SubtractVector, inUnit="degree", outUnit="milliarcsecond"
         )
-        self.process.buildActions.astromDiffDec.buildAction.actionA = LoadVector(vectorKey="dec")
+        self.process.buildActions.astromDiffDec.buildAction.actionA = LoadVector(vectorKey="coord_dec")
         self.process.buildActions.astromDiffDec.buildAction.actionB = LoadVector(vectorKey="r_dec")
 
         # Calculate total difference (using astropy)

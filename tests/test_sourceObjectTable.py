@@ -26,8 +26,11 @@ import pandas as pd
 from astropy.table import Table
 
 import lsst.utils.tests
+from lsst.analysis.tools.atools import TargetRefCatDeltaColorMetrics
 from lsst.analysis.tools.tasks import SourceObjectTableAnalysisTask
 from lsst.pipe.base import InMemoryDatasetHandle, NoWorkFound
+
+MAS_PER_DEGREE = 3.6e6
 
 
 class LoadObjectsTestCase(lsst.utils.tests.TestCase):
@@ -102,6 +105,38 @@ class LoadObjectsTestCase(lsst.utils.tests.TestCase):
         objects, _ = self._makeHandles(self.patches)
         table = self.task.loadReferenceObjects(objects, None)
         self.assertEqual(len(table), self.nObject * len(self.patches))
+
+
+class TargetRefCatDeltaColorMetricsTestCase(lsst.utils.tests.TestCase):
+    """Test the AB1 metrics, far from the equator and from RA 0."""
+
+    def setUp(self):
+        rng = np.random.default_rng(8)
+        n = 1000
+        self.ra, self.dec = rng.uniform(299, 301, n), rng.uniform(-41, -39, n)
+        self.scatter = rng.normal(0, 1, (2, n))
+
+    def _run(self, raError, decError):
+        """Run the tool on sources with errors in mas on the sky."""
+        dec = self.dec + decError / MAS_PER_DEGREE
+        data = {
+            "coord_ra": self.ra + raError / MAS_PER_DEGREE / np.cos(np.radians(self.dec)),
+            "coord_dec": dec,
+            # The position before the correction for proper motion.
+            "ra": self.ra,
+            "dec": dec + 50.0 / MAS_PER_DEGREE,
+            "r_ra": self.ra,
+            "r_dec": self.dec,
+            "psfFlux": np.full(len(dec), 1e5),
+        }
+        tool = TargetRefCatDeltaColorMetrics()
+        tool.finalize()
+        return {name: float(value) for name, value in tool.process(data).items() if name.startswith("AB1")}
+
+    def testDec(self):
+        """Test that the difference in Dec uses the corrected position."""
+        metrics = self._run(3.0 * self.scatter[0], 5.0 * self.scatter[1])
+        self.assertFloatsAlmostEqual(metrics["AB1_Dec"], np.std(5.0 * self.scatter[1]), rtol=0.01)
 
 
 class MemoryTester(lsst.utils.tests.MemoryTestCase):

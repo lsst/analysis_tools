@@ -881,12 +881,19 @@ class MultiVisitCoveragePlot(PlotAction):
         tractRaMax = -1e12
         tractDecMin = 1e12
         tractDecMax = -1e12
+        tractRaRef = None
         for tract in self.tractsToPlotList:
             tractInfo = skymap[tract]
             tractBbox = tractInfo.outer_sky_polygon.getBoundingBox()
             tractCenter = tractBbox.getCenter()
-            tractRa0 = (tractCenter[0] - tractBbox.getWidth() / 2).asDegrees()
-            tractRa1 = (tractCenter[0] + tractBbox.getWidth() / 2).asDegrees()
+            tractRa = tractCenter[0].asDegrees()
+            if tractRaRef is None:
+                tractRaRef = tractRa
+            # Use the RA that is nearest to the first tract, which can be below
+            # 0 or above 360, so that the limits are continuous.
+            tractRa = tractRaRef + (tractRa - tractRaRef + 180.0) % 360.0 - 180.0
+            tractRa0 = tractRa - tractBbox.getWidth().asDegrees() / 2
+            tractRa1 = tractRa + tractBbox.getWidth().asDegrees() / 2
             tractDec0 = (tractCenter[1] - tractBbox.getHeight() / 2).asDegrees()
             tractDec1 = (tractCenter[1] + tractBbox.getHeight() / 2).asDegrees()
             tractRaMin = min(tractRaMin, tractRa0)
@@ -895,14 +902,13 @@ class MultiVisitCoveragePlot(PlotAction):
             tractDecMax = max(tractDecMax, tractDec1)
         downSelectedData = self._planeAreaSelector(
             data,
-            xMin=tractRaMin,
-            xMax=tractRaMax,
             yMin=tractDecMin,
             yMax=tractDecMax,
             xKey="ra",
             yKey="decl",
         )
-        return downSelectedData
+        inRa = (downSelectedData["ra"] - tractRaMin) % 360.0 <= tractRaMax - tractRaMin
+        return {key: values[inRa] for key, values in downSelectedData.items()}
 
 
 def _tickFormatter(value):

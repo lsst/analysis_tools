@@ -291,27 +291,37 @@ class AssociatedSourcesTractAnalysisTask(AnalysisPipelineTask):
         astrometricCorrectionCatalog["pmDec"] *= u.mas / u.yr
         astrometricCorrectionCatalog["parallax"] *= u.mas
 
-        # Join the dataJoined catalog with the astrometricCorrectionCatalog.
-        sourceIds = dataJoined["isolated_star_id"].copy()
-        sortOrder = np.argsort(sourceIds)
-        sub = np.clip(
-            np.searchsorted(sourceIds, astrometricCorrectionCatalog["isolated_star_id"], sorter=sortOrder),
-            0,
-            len(sourceIds) - 1,
+        # The motions of stars with too few detections are not known.
+        valid = np.all(
+            [
+                np.isfinite(np.ma.filled(astrometricCorrectionCatalog[key], np.nan))
+                for key in ("ra", "dec", "pmRA", "pmDec", "parallax")
+            ],
+            axis=0,
         )
-        correctionsCatalogInds = sourceIds[sortOrder[sub]] == astrometricCorrectionCatalog["isolated_star_id"]
-        sourceIdsInds = sortOrder[sub[correctionsCatalogInds]]
+        astrometricCorrectionCatalog = astrometricCorrectionCatalog[valid]
 
-        dataWithPM = hstack([dataJoined[sourceIdsInds], astrometricCorrectionCatalog[correctionsCatalogInds]])
+        # Find the row of the corrections for each source. Each star has many
+        # sources, so the search must go from the sources to the corrections.
+        sourceIds = np.asarray(dataJoined["isolated_star_id"])
+        correctionIds = np.asarray(astrometricCorrectionCatalog["isolated_star_id"])
+        if len(correctionIds) == 0:
+            return
+        sortOrder = np.argsort(correctionIds)
+        rows = np.searchsorted(correctionIds, sourceIds, sorter=sortOrder)
+        rows = sortOrder[np.clip(rows, 0, len(correctionIds) - 1)]
+        hasCorrection = correctionIds[rows] == sourceIds
+        if not np.any(hasCorrection):
+            return
+        corrections = astrometricCorrectionCatalog[rows[hasCorrection]]
 
-        mjds = visitTable.loc[dataWithPM["visit"]]["expMidptMJD"]
-        times = astropy.time.Time(mjds, format="mjd", scale="tai")
-        dataWithPM["MJD"] = times
+        mjds = visitTable.loc[dataJoined["visit"][hasCorrection]]["expMidptMJD"]
+        corrections["MJD"] = astropy.time.Time(mjds, format="mjd", scale="tai")
         medianMJD = astropy.time.Time(np.median(mjds), format="mjd", scale="tai")
 
-        raCorrection, decCorrection = calculate_apparent_motion(dataWithPM, medianMJD)
-        dataJoined["coord_ra"][sourceIdsInds] = dataWithPM["coord_ra"] - raCorrection.value
-        dataJoined["coord_dec"][sourceIdsInds] = dataWithPM["coord_dec"] - decCorrection.value
+        raCorrection, decCorrection = calculate_apparent_motion(corrections, medianMJD)
+        dataJoined["coord_ra"][hasCorrection] -= raCorrection.value
+        dataJoined["coord_dec"][hasCorrection] -= decCorrection.value
 
     def runQuantum(self, butlerQC, inputRefs, outputRefs):
         inputs = butlerQC.get(inputRefs)

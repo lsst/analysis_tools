@@ -253,7 +253,10 @@ class CalcRhoStatistics(KeyedDataAction):
         eRes = calcEDiff(data, **kwargs)
         eRes /= responsitivity  # type: ignore
         e1Res, e2Res = np.real(eRes), np.imag(eRes)
-        sizeRes = -1 * calcSizeResidual(data, **kwargs)  # sign flip residual to T_psf - T_model
+        # The action returns r = (s_model - s_psf) / s_psf for a radius s, and
+        # the definitions use (T_psf - T_model) / T_psf, where T is
+        # proportional to s^2.
+        sizeRes = 1.0 - (1.0 + calcSizeResidual(data, **kwargs)) ** 2  # type: ignore[operator]
 
         # Scale the sizeRes by ellipticities
         e1SizeRes = e1 * sizeRes

@@ -486,6 +486,47 @@ class TestVectorRhoStats(unittest.TestCase):
             else:
                 self.assertEqual(np.sum(np.isfinite(result[rho].xi)), len(result[rho].xi))
 
+    def testUniformResiduals(self):
+        """Test the statistics of stars that all have the same residuals from
+        the PSF model.
+
+        The size in the definitions is T = Ixx + Iyy, and not a radius.
+        """
+        n = 400
+        rng = np.random.default_rng(12)
+        # A small field on the equator, where the direction of the pairs does
+        # not matter.
+        ra, dec = 60.0 + rng.uniform(-0.05, 0.05, n), rng.uniform(-0.05, 0.05, n)
+        sizeRes, chi, chiRes = 0.1, 0.04, 0.01
+        # (size, distortion) of the stars and of the model.
+        star, model = (10.0, chi), (10.0 * (1 - sizeRes), chi - chiRes)
+        data = {"coord_ra": ra, "coord_dec": dec}
+        for suffix, (size, e1) in (("", star), ("PSF", model)):
+            data[f"r_ixx{suffix}"] = np.full(n, size * (1 + e1) / 2)
+            data[f"r_iyy{suffix}"] = np.full(n, size * (1 - e1) / 2)
+            data[f"r_ixy{suffix}"] = np.zeros(n)
+        shear, shearRes = chi / 2, chiRes / 2
+        expected = {
+            "rho1": shearRes**2,
+            "rho2": shear * shearRes,
+            "rho3": (shear * sizeRes) ** 2,
+            "rho4": shearRes * shear * sizeRes,
+            "rho5": shear**2 * sizeRes,
+            "rho3alt": sizeRes**2,
+        }
+        for sizeType in ("trace", "determinant"):
+            with self.subTest(sizeType=sizeType):
+                action = CalcRhoStatistics()
+                action.sizeType = sizeType
+                action.treecorr.nbins = 1
+                action.treecorr.min_sep = 1.0
+                action.treecorr.max_sep = 5.0
+                result = action(data, band="r")
+                for name, value in expected.items():
+                    xi = result[name].xi if name == "rho3alt" else result[name].xip
+                    # The determinant depends on the ellipticity too.
+                    np.testing.assert_allclose(xi, value, rtol=0.02, err_msg=name)
+
 
 class TestVectorSelectors(unittest.TestCase):
     def setUp(self):
